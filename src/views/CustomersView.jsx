@@ -5,6 +5,7 @@ import { normalizePhone, smartSearchNormalize, formatPhone } from "../lib/phone.
 import { useAppContext } from "../context/AppContext.js";
 import { fetchServiceReportByJobId } from "../data/reads.js";
 import { normalizeCustomerServiceReport } from "../lib/customerServiceReport.js";
+import { internalContactsFromProfiles, isInternalContactMarker } from "../lib/internalContacts.js";
 
 // Warna avatar deterministik berdasarkan nama
 const AVATAR_COLORS = [
@@ -24,7 +25,7 @@ const MEMBER_TIER_INFO = {
   platinum: { label: "Platinum", badge: "💎", color: "#6d28d9", bg: "#f5f3ff", border: "#a78bfa", benefit: "Diskon Jasa 5% + Material 5%" },
 };
 
-function CustomersView({ selectedCustomer, setSelectedCustomer, ordersData, laporanReports, invoicesData, customersData, setCustomersData, searchCustomer, setSearchCustomer, customerPage, setCustomerPage, customerTab, setCustomerTab, setNewCustomerForm, setModalAddCustomer, setNewOrderForm, setModalOrder, setSelectedInvoice, setModalPDF, buildCustomerHistory, openWA, deleteCustomer, updateCustomer, fotoSrc, safeArr, CUST_PAGE_SIZE, downloadServiceReportPDF, searchCustExt = [], searchCustLoading = false }) {
+function CustomersView({ selectedCustomer, setSelectedCustomer, ordersData, laporanReports, invoicesData, customersData, setCustomersData, userAccounts = [], searchCustomer, setSearchCustomer, customerPage, setCustomerPage, customerTab, setCustomerTab, setNewCustomerForm, setModalAddCustomer, setNewOrderForm, setModalOrder, setSelectedInvoice, setModalPDF, buildCustomerHistory, openWA, deleteCustomer, updateCustomer, fotoSrc, safeArr, CUST_PAGE_SIZE, downloadServiceReportPDF, searchCustExt = [], searchCustLoading = false }) {
   // Fase 1: primitif global dari AppContext (view selalu di dalam Provider <App>).
   const { currentUser, isMobile, showConfirm, showNotif, addAgentLog, fmt, supabase, maintClients } = useAppContext();
 // Set customer_id yang berstatus klien kontrak → badge "Maintenance" turunan
@@ -35,6 +36,18 @@ const maintByCustomer = React.useMemo(() => {
   return m;
 }, [maintClients]);
 const [tierFilter, setTierFilter] = React.useState("all");
+const [contactSection, setContactSection] = React.useState("customer");
+const [internalSearch, setInternalSearch] = React.useState("");
+const internalContacts = React.useMemo(() => internalContactsFromProfiles(userAccounts), [userAccounts]);
+const maintenanceCustomerIds = React.useMemo(() => new Set(Object.keys(maintByCustomer)), [maintByCustomer]);
+const customerOnly = React.useMemo(() => customersData.filter(c => !isInternalContactMarker(c, internalContacts, maintenanceCustomerIds)), [customersData, internalContacts, maintenanceCustomerIds]);
+const markerNameByProfileId = React.useMemo(() => new Map(internalContacts.map(contact => [
+  contact.id,
+  customersData.find(c => isInternalContactMarker(c, [contact], maintenanceCustomerIds))?.name,
+])), [customersData, internalContacts, maintenanceCustomerIds]);
+const visibleInternalContacts = internalContacts.filter(contact =>
+  `${contact.name || ""} ${contact.phone} ${contact.role}`.toLowerCase().includes(internalSearch.trim().toLowerCase())
+);
 // Registry unit AC permanen (ac_units) untuk customer terpilih
 const [acUnits, setAcUnits] = React.useState([]);
 React.useEffect(() => {
@@ -147,10 +160,10 @@ const _scq = searchCustomer.trim().toLowerCase();
 // window bootstrap 1000 — dedup by id agar tidak dobel dengan yang sudah ada di customersData.
 const _searchBase = _scq
   ? (() => {
-      const seen = new Set(customersData.map(c => c.id));
-      return customersData.concat(searchCustExt.filter(c => !seen.has(c.id)));
+      const seen = new Set(customerOnly.map(c => c.id));
+      return customerOnly.concat(searchCustExt.filter(c => !seen.has(c.id) && !isInternalContactMarker(c, internalContacts, maintenanceCustomerIds)));
     })()
-  : customersData;
+  : customerOnly;
 const filteredCusts = _searchBase.filter(cu => {
   if (tierFilter !== "all" && (cu.membership_tier || "silver") !== tierFilter) return false;
   if (!_scq) return true;
@@ -232,10 +245,10 @@ return (
             )}
           </span>
         ) : (
-          <span>Customers <span style={{ fontSize: 13, color: cs.muted, fontWeight: 400 }}>({filteredCusts.length})</span></span>
+          <span>{contactSection === "internal" ? "Internal No. Telepon" : "Customers"} <span style={{ fontSize: 13, color: cs.muted, fontWeight: 400 }}>({contactSection === "internal" ? internalContacts.length : filteredCusts.length})</span></span>
         )}
       </div>
-      {!selectedCustomer && (
+      {!selectedCustomer && contactSection === "customer" && (
         <button onClick={() => { setNewCustomerForm({ name: "", phone: "", address: "", area: "", notes: "", is_vip: false }); setModalAddCustomer(true); }}
           style={{ background: "linear-gradient(135deg," + cs.green + ",#059669)", border: "none", color: "#fff", padding: "9px 18px", borderRadius: 10, cursor: "pointer", fontWeight: 700, fontSize: 13 }}>
           + Customer Baru
@@ -243,7 +256,36 @@ return (
       )}
     </div>
 
-    {!selectedCustomer ? (
+    {!selectedCustomer && (
+      <div role="tablist" aria-label="Jenis kontak" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {[["customer", "👥 Customer"], ["internal", "📱 Internal No. Telepon"]].map(([key, label]) => (
+          <button key={key} role="tab" aria-selected={contactSection === key} onClick={() => { setContactSection(key); setCustomerPage(1); }}
+            style={{ background: contactSection === key ? cs.accent : cs.card, border: "1px solid " + (contactSection === key ? cs.accent : cs.border), color: contactSection === key ? "#0a0f1e" : cs.text, padding: "9px 14px", borderRadius: 9, cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
+            {label}
+          </button>
+        ))}
+      </div>
+    )}
+
+    {!selectedCustomer && contactSection === "internal" && (
+      <div style={{ display: "grid", gap: 10 }}>
+        <div style={{ fontSize: 12, color: cs.muted }}>Nomor anggota tim mengikuti data akun. Tambah atau ubah teknisi dan helper di Tim Teknisi.</div>
+        <input value={internalSearch} onChange={e => setInternalSearch(e.target.value)} placeholder="Cari nama, nomor telepon, atau peran..." aria-label="Cari kontak internal"
+          style={{ width: "100%", background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: "10px 14px", color: cs.text, fontSize: 13, boxSizing: "border-box" }} />
+        {visibleInternalContacts.map(contact => (
+          <div key={contact.id} style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 12, padding: "13px 16px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div style={{ color: cs.text, fontWeight: 700, fontSize: 14 }}>{markerNameByProfileId.get(contact.id) || contact.name}</div>
+              <div style={{ color: cs.muted, fontSize: 12 }}>{contact.role} · {formatPhone(contact.phone)}{contact.active === false ? " · Nonaktif" : ""}</div>
+            </div>
+            <button onClick={() => openWA(contact.phone, "")} style={{ background: "#25D36615", border: "1px solid #25D36633", color: "#25D366", borderRadius: 7, padding: "6px 12px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>WA</button>
+          </div>
+        ))}
+        {visibleInternalContacts.length === 0 && <div style={{ color: cs.muted, fontSize: 13 }}>Tidak ada nomor internal yang cocok.</div>}
+      </div>
+    )}
+
+    {!selectedCustomer && contactSection === "customer" ? (
       <div style={{ display: "grid", gap: 12 }}>
         {/* Search */}
         <div style={{ position: "relative" }}>
@@ -266,9 +308,9 @@ return (
         {/* ── Filter Tier Member ── */}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {[
-            { key: "all", label: "Semua", count: customersData.length },
-            { key: "gold", label: "🥇 Gold", count: customersData.filter(c => c.membership_tier === "gold").length },
-            { key: "platinum", label: "💎 Platinum", count: customersData.filter(c => c.membership_tier === "platinum").length },
+            { key: "all", label: "Semua", count: customerOnly.length },
+            { key: "gold", label: "🥇 Gold", count: customerOnly.filter(c => c.membership_tier === "gold").length },
+            { key: "platinum", label: "💎 Platinum", count: customerOnly.filter(c => c.membership_tier === "platinum").length },
           ].map(f => (
             <button key={f.key} onClick={() => { setTierFilter(f.key); setCustomerPage(1); }}
               style={{ background: tierFilter === f.key ? cs.accent : cs.surface, border: "1px solid " + (tierFilter === f.key ? cs.accent : cs.border), color: tierFilter === f.key ? "#0a0f1e" : cs.muted, padding: "5px 14px", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
@@ -427,7 +469,7 @@ return (
         )}
       </div>
 
-    ) : (
+    ) : selectedCustomer ? (
       /* ── Detail Customer ── */
       <div style={{ display: "grid", gap: 14 }}>
 
@@ -845,7 +887,7 @@ return (
           </div>
         )}
       </div>
-    )}
+    ) : null}
   </div>
 );
 }

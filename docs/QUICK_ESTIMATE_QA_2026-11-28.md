@@ -1,6 +1,85 @@
 # Estimasi Cepat — verifikasi lokal 28 November 2026
 
-Cakupan: Invoice → Quotation → Estimasi Cepat (Owner/Admin), mode pemasangan/bongkar-pasang, pergantian pipa + item manual, Sparepart manual, dan Jasa Lain manual untuk ducting/pekerjaan lainnya. Semua simulasi browser memakai fixture fiktif `preview/quick-estimate/`, supabase=null. Test menolak dan mencatat kegagalan untuk setiap request API atau host selain localhost. Tidak ada mutasi bisnis/produksi, commit, push, atau deploy.
+## Tombol simpan penawaran — 29 November 2026
+
+- Panel Riwayat kini menampilkan **Simpan penawaran** saat membuat draft baru dan **Simpan revisi** ketika suatu entri aktif. Tombol menyelesaikan simpan yang masih menunggu jeda otomatis, lalu menampilkan **Tersimpan dalam riwayat** hanya setelah database mengonfirmasi. Simpan otomatis tetap aktif.
+- Seluruh 36 uji browser desktop dan Pixel 7 lulus, termasuk simpan draft awal, ubah nama customer, simpan revisi pada entri yang sama, muat ulang halaman, dan buka kembali isian hasil revisi. Lint, typecheck, dan build juga lulus. Pengujian memakai data lokal; migrasi dan deploy produksi belum dijalankan.
+
+## Riwayat lima penawaran per kategori — 29 November 2026
+
+- Estimasi Cepat kini menampilkan lima riwayat terbaru untuk kategori aktif, terpisah per akun Owner/Admin. Perubahan formulir disimpan otomatis setelah jeda singkat; indikator hanya menyebut "Tersimpan otomatis" setelah database mengonfirmasi. Riwayat dapat dibuka untuk revisi pada entri yang sama atau disalin menjadi penawaran baru. Reset membuat draft baru tanpa menghapus riwayat.
+- Migrasi lokal `251_quick_estimate_history.sql` menambah tabel dengan kepemilikan `auth.uid()`, pemeriksaan profil aktif Owner/Admin, GRANT eksplisit, RLS untuk baca/tulis/hapus, dan pemangkasan otomatis menjadi lima entri per akun dan kategori. Kolom `revision` mencegah simpan dari perangkat lama menimpa revisi yang lebih baru; pengguna dapat menyelamatkan isian konflik sebagai penawaran baru. Migrasi **belum diterapkan ke database produksi**; fitur lintas perangkat baru aktif sesudah migrasi yang disetujui diterapkan dan aplikasi versi baru dideploy.
+- Uji lokal PGlite lulus untuk batas lima per kategori, revisi, penolakan perubahan stale, isolasi akun, dan penolakan Finance/akun nonaktif/anonim. Seluruh 34 tes browser desktop dan Pixel 7 lulus, termasuk simpan, buka, revisi setelah reload, salin, batas lima, dan konflik dua perangkat. Lint, typecheck, build, serta pemeriksaan migrasi lulus. Browser memakai adapter database fiktif yang persisten selama pengujian, bukan data produksi.
+
+## Garis tabel dan kepala kolom — 28 November 2026
+
+- Garis biru abu tipis memisahkan empat kolom rincian pekerjaan pada pratinjau, JPEG, dan PDF; garis berlanjut melewati kepala grup Unit AC. Font label kolom dibesarkan sedikit. Warna biru lembut kepala Unit AC tetap berbeda dari latar kepala tabel dan total.
+- PDF contoh dua unit berisi dua halaman (rincian dan ketentuan), tanpa halaman kosong setelah koreksi pemisahan halaman. Ekspor pada tes browser desktop/mobile tetap lulus.
+
+## Latar biru lembut untuk rincian dan total — 28 November 2026
+
+- Latar baris "Rincian pekerjaan" dan kotak "Perkiraan total"/"Total penawaran" diganti dari hijau kebiruan menjadi biru logo yang dipudarkan `#EFF2FA`. Tulisan total memakai biru logo `#315BA8`; garis bawah tabel memakai `#C1D0E8`.
+- Kepala tiap Unit AC tetap memakai dua rona biru muda `#EAF4FF` dan `#DCECFF`, dengan garis samping, sehingga hierarki kategori tetap jelas. Warna pratinjau, JPEG, dan PDF konsisten; harga dan konten tidak berubah.
+- Verifikasi lokal: enam tes browser terkait desktop/mobile, lint, typecheck, dan build lulus. JPEG dua unit dan halaman PDF yang dirender telah ditinjau visual. Belum ada commit, push, atau deploy.
+
+## Judul ketentuan mengikuti subkategori pekerjaan — 28 November 2026
+
+- Judul preset bersama sebelumnya tetap berbunyi "Ketentuan & catatan bongkar pasang AClean" pada Pasang AC Baru dan Ganti Instalasi Pipa. Sekarang judul mengikuti pilihan aktif: "Ketentuan & catatan pasang AC baru AClean", "Ketentuan & catatan bongkar pasang AClean", "Ketentuan & catatan bongkar & pasang terpisah AClean", atau "Ketentuan & catatan ganti instalasi pipa AClean".
+- Tujuh butir ketentuan yang sudah disetujui tidak berubah. Sparepart dan Jasa Lain tetap memakai judul preset masing-masing. Pratinjau, JPEG, dan PDF menerima judul yang sama tanpa judul umum tambahan.
+- Verifikasi lokal: 15 tes unit, seluruh 30 tes browser Estimasi Cepat desktop/mobile, lint, typecheck, dan build lulus. Empat PDF desktop yang diunduh dibaca dengan PDFKit; masing-masing memuat tepat satu judul ketentuan sesuai subkategori. Perubahan tetap lokal, tanpa commit, push, atau deploy.
+
+## Identitas dan pembayaran pada header estimasi — 28 November 2026
+
+- Header seluruh kategori penawaran cepat kini menampilkan "AClean Service" lebih besar dengan warna biru logo lokal `#315BA8`, diikuti "Profesional Air Conditioning Service", baris "Estimasi biaya · 0812-8989-8937 · aclean.id", lalu "Payment : BCA 8830883011 - Malda Retta". Bagian "BCA 8830883011" dan "Malda Retta" ditebalkan. Garis bawah header pratinjau/JPEG memakai biru yang sama.
+- Pratinjau, JPEG, dan PDF memakai urutan yang sama. Header PDF lama yang berbunyi "Penawaran jasa dan material AC" diganti agar konsisten dengan pratinjau.
+- Verifikasi lokal: 30 tes browser desktop/mobile lulus untuk susunan awal; setelah koreksi warna dan ketebalan nama, empat tes browser terkait desktop/mobile lulus; lint, typecheck, dan build lulus. Teks PDF dari Pasang AC Baru, Ganti Instalasi Pipa, Sparepart, dan Jasa Lain berisi empat baris sesuai urutan. JPEG serta halaman pertama PDF Pasang AC Baru dirender dan ditinjau visual setelah koreksi. Tidak ada commit, push, atau deploy.
+
+## Kepala grup biru untuk Pasang & Bongkar Pasang — 28 November 2026
+
+- Rincian penawaran mode Pasang & Bongkar Pasang kini memisahkan setiap Tipe AC dengan kepala grup biru lembut yang menampilkan nama unit (atau "Tipe AC #n" jika kosong) dan ukuran PK. Dua nuansa biru bergantian membuat batas antarkategori lebih mudah terlihat.
+- Item Manual pemasangan memiliki kepala grup tersendiri agar tidak terlihat menyatu dengan unit terakhir. Ganti Instalasi Pipa, Sparepart, dan Jasa Lain tetap tanpa kepala grup biru ini.
+- Pratinjau, JPEG, dan PDF memakai pengelompokan yang sama; kepala PDF tetap bersama baris pekerjaan pertamanya saat pindah halaman. Harga, jumlah, dan total tidak berubah.
+- Verifikasi lokal: 14 tes unit, seluruh 28 tes browser Estimasi Cepat desktop/mobile, lint, typecheck, dan build lulus. JPEG desktop serta halaman PDF yang dirender telah ditinjau visual dan menunjukkan kedua kepala grup. Semua perubahan tetap lokal tanpa commit, push, atau deploy.
+
+## Nama unit per Tipe AC — 28 November 2026
+
+- Setiap kotak Tipe AC di menu Pasang & Bongkar Pasang kini memiliki input nama opsional, misalnya "Ruang Tamu (AC#1)" dan "Ruang Living (AC#2)". Nama mengikuti grupnya saat jenis pekerjaan diubah atau menu lain dibuka, dan terhapus bersama grup atau lewat Reset estimasi.
+- Nama yang diisi ditambahkan ke rincian pekerjaan pada pratinjau, JPEG, dan PDF. Nama kosong mempertahankan label pekerjaan sebelumnya. Harga dan QTY tidak berubah karena penamaan.
+- Verifikasi lokal: 14 tes unit Estimasi Cepat, dua tes browser desktop/mobile, lint, typecheck, dan build lulus. PDF desktop/mobile terbaca dengan kedua nama; JPEG desktop ditinjau visual dan kedua nama muncul pada baris masing-masing. Perubahan tetap lokal tanpa commit, push, atau deploy.
+
+## Item Manual untuk Pasang & Bongkar Pasang — 28 November 2026
+
+- Pasang AC Baru, Bongkar Pasang AC, dan Bongkar & Pasang Terpisah kini memakai form Item Manual yang sama seperti Ganti Instalasi Pipa: nama, jumlah, satuan, harga satuan, subtotal, tambah, dan hapus item.
+- Item Manual pemasangan ditambahkan sekali ke rincian dan total dengan rumus jumlah × harga satuan; jumlah unit AC tidak mengalikannya. Draft pemasangan tetap ada saat berpindah jenis pemasangan, terpisah dari draft Ganti Instalasi Pipa, dan dibersihkan oleh Reset estimasi. Item belum valid memblokir unduhan PDF/JPEG.
+- Verifikasi lokal: 13 tes unit Estimasi Cepat, enam tes browser terkait desktop/mobile, lint, typecheck, dan build lulus. PDF desktop/mobile diperiksa memuat item 2,5 m × Rp40.000 = Rp100.000 dan total contoh Rp4.735.000. JPEG diunduh dan lolos pemeriksaan format serta ukuran. Belum ada commit, push, atau deploy.
+
+## Judul penawaran sesuai pilihan pemasangan — 28 November 2026
+
+- Pada mode Pasang & Bongkar Pasang, judul di layar dan pratinjau mengikuti pilihan aktif: **Estimasi Penawaran Pasang AC Baru**, **Estimasi Penawaran Bongkar Pasang AC**, atau **Estimasi Penawaran Bongkar & Pasang Terpisah**. Judul yang sama diteruskan ke PDF dan JPEG.
+- Label umum di bagian atas pratinjau pemasangan kini memakai judul spesifik. Kategori Ganti Instalasi Pipa, Sparepart, dan Jasa Lain tetap mengikuti judul sebelumnya.
+- Dua tes browser judul desktop/mobile dan empat tes ekspor pemasangan desktop/mobile lulus. Teks empat PDF contoh diperiksa dan memuat judul sesuai pilihan. Lint, typecheck, dan build lulus. Perubahan tetap lokal; tidak ada commit, push, atau deploy.
+
+## Pembaruan lokal untuk ditinjau Owner — 28 November 2026
+
+- Pergantian Instalasi Pipa kini memberi input QTY tersendiri pada setiap opsi Freon yang dicentang. Baris penawaran, subtotal, PDF, dan JPEG memakai jumlah tersebut; pilihan lama tanpa QTY tetap dihitung satu. QTY dibatasi minimal satu bilangan bulat di form.
+- Sparepart dan Jasa Lain memulai kotak "Ketentuan & catatan" dengan preset yang diberikan Owner. Isi dapat diedit sebelum ekspor; pindah kategori mempertahankan draft masing-masing dan Reset mengembalikan preset awal.
+- Ketentuan Pasang & Bongkar Pasang serta Ganti Instalasi Pipa diganti dengan tujuh butir baru dari Owner. Pratinjau, JPEG, dan PDF memakai isi yang sama; teks tebal/miring dasar dirender tanpa tanda Markdown mentah.
+- Verifikasi setelah perubahan: 10 tes unit Estimasi Cepat lulus, 18 tes browser desktop/mobile lulus, seluruh 1.801 tes repo lulus, lint/typecheck/build lulus. PDF preset Sparepart dan Jasa Lain dirender dari unduhan browser dan diperiksa visual; masing-masing satu halaman untuk contoh satu item. Hasil fiktif lokal ada di `/private/tmp/aclean-estimate-qa/`.
+- Semua perubahan masih di worktree lokal. Tidak ada commit, push, deploy, perubahan database, atau transaksi produksi.
+
+## Bongkar dan pasang dengan jumlah berbeda — 28 November 2026
+
+- Mode **Bongkar & Pasang Terpisah** menambah QTY bongkar dan QTY pasang per ukuran AC. Jenis pemasangan dipilih eksplisit: pasang kembali atau pasang AC baru. Mode Pasang AC Baru dan Bongkar Pasang AC yang sudah ada tetap memakai perhitungan sebelumnya.
+- Material dan jasa pendukung hanya dikalikan QTY pasang. Bongkar saja tidak menagih material. Input kedua QTY harus bilangan bulat tidak negatif, setiap tipe AC harus mempunyai setidaknya satu pekerjaan, dan ekspor diblokir jika isian tidak valid.
+- Contoh lokal 1 PK: 3 bongkar × Rp150.000 + 1 pasang kembali × Rp400.000 + pipa 4 m Rp600.000 + kabel 5 m Rp175.000 + vacuum Rp50.000 + breket Rp150.000 + duct tape Rp20.000 = **Rp1.845.000**. Nilai ini tampil pada pratinjau, JPEG, dan PDF fiktif. Ketentuan panjang diletakkan pada halaman PDF terpisah ketika rincian item cukup banyak.
+- Verifikasi akhir lokal: 12 tes unit Estimasi Cepat, 20 tes browser desktop/mobile, 1.803 tes repo, lint, typecheck, build, dan `git diff --check` lulus. PDF contoh 3 bongkar/1 pasang memiliki halaman rincian dan halaman ketentuan yang telah dirender serta ditinjau visual; JPEG contoh sesuai angka Rp1.845.000. Tidak ada mutasi database, commit, push, atau deploy.
+
+## Satu judul ketentuan per dokumen — 28 November 2026
+
+- Judul umum "Ketentuan & catatan" di atas isi dokumen dihapus dari pratinjau, JPEG, dan PDF. Sparepart, Jasa Lain, Ganti Instalasi Pipa, serta Pasang & Bongkar Pasang kini langsung menampilkan judul ketentuan spesifik masing-masing. Label kotak edit "Ketentuan & catatan (opsional)" tetap ada sebagai petunjuk form.
+- Enam tes browser terpilih desktop/mobile lulus; teks PDF unduhan dari kelima variasi diperiksa dengan PDFKit dan masing-masing hanya memiliki satu judul ketentuan spesifik. PDF Sparepart dirender dan ditinjau visual tanpa judul umum yang berulang. Semua perubahan tetap lokal.
+
+Cakupan: Invoice → Quotation → Estimasi Cepat (Owner/Admin), mode pemasangan/bongkar-pasang, pergantian pipa + item manual, Sparepart manual, dan Jasa Lain manual untuk ducting/pekerjaan lainnya. Simulasi browser memakai fixture fiktif `preview/quick-estimate/`; skenario riwayat memakai adapter database lokal fiktif. Tes menolak dan mencatat kegagalan untuk setiap request API atau host selain localhost. Tidak ada mutasi bisnis/produksi oleh pengujian ini.
 
 ## Temuan dan koreksi
 
@@ -37,5 +116,5 @@ Playwright membutuhkan Vite lokal aktif di 127.0.0.1:5173; macOS sandbox mungkin
 - Harga lokal merupakan snapshot publik 28 November, belum disinkronkan otomatis apabila website mengubah tarifnya.
 - Cakupan ini adalah penawaran cepat dan dokumen keluarannya. Tidak mengesahkan alur invoice resmi → pembayaran → PAID, integrasi database, pengiriman WhatsApp, atau deployment produksi.
 - Browser yang diuji Chromium desktop dan emulasi Pixel 7, bukan perangkat fisik/Safari/iOS. Skenario panjang 30 item; bukan jaminan jumlah teks/baris tak terbatas.
-- Draft berada dalam state halaman; muat ulang/unmount menghapus isian. Fitur ini tidak menyimpan quotation resmi.
-- Contoh keluaran fiktif yang ditinjau saat verifikasi lokal disimpan di `/private/tmp/aclean-estimate-qa/`; PDF/JPEG tersebut tidak menjadi bagian dari rilis kode.
+- Riwayat lintas perangkat menunggu migrasi database 251 dan deploy aplikasi baru. Indikator gagal simpan harus ditangani sebelum meninggalkan formulir. Riwayat penawaran cepat terpisah dari quotation resmi.
+- Contoh keluaran fiktif yang ditinjau disimpan di `output/pdf/quick-estimate-qa/`; hasil mentah lokal berada di `/private/tmp/aclean-estimate-qa/`.

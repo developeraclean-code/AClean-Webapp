@@ -1,4 +1,4 @@
-import { createElement, useMemo, useRef, useState } from "react";
+import { createElement, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { cs } from "../theme/cs.js";
 import {
   calculateInstallEstimate,
@@ -6,17 +6,38 @@ import {
   calculatePipeReplacementEstimate,
   calculateManualEstimate,
   manualEstimateItemError,
+  mixedInstallGroupError,
   PIPE_REPLACEMENT_ITEMS,
   QUICK_ESTIMATE_PRICES,
-  QUICK_ESTIMATE_TERMS,
 } from "../lib/quickEstimate.js";
+import { QUICK_ESTIMATE_SPAREPART_TERMS, QUICK_ESTIMATE_OTHER_SERVICE_TERMS, estimateTermLines, estimateTermParts, quickEstimateTermsFor } from "../lib/quickEstimateTerms.js";
 
 const money = value => `Rp ${Number(value || 0).toLocaleString("id-ID")}`;
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
-const initialGroup = () => ({ pk: "1", qty: 1, pipeMeters: 4, cableMeters: 5, cableAuto: true, usePipe: true, useCable: true, vacuum: true, bracket: true, ductTape: true, freon: "" });
+const initialGroup = () => ({ name: "", pk: "1", qty: 1, pipeMeters: 4, cableMeters: 5, cableAuto: true, usePipe: true, useCable: true, vacuum: true, bracket: true, ductTape: true, freon: "" });
 const initialPipeItems = () => ({
   pipe1: { enabled: true, qty: 4 }, cable15: { enabled: true, qty: 4 }, ductGlue: { enabled: true, qty: 1 },
 });
+const emptyEstimate = () => ({
+  mode: "install", workType: "new", groups: [initialGroup()], installManualItems: [],
+  pipeUnits: 1, pipeItems: initialPipeItems(), manualItems: [], sparepartItems: [],
+  sparepartNotes: QUICK_ESTIMATE_SPAREPART_TERMS, otherServiceItems: [],
+  otherServiceNotes: QUICK_ESTIMATE_OTHER_SERVICE_TERMS, customer: "", address: "", date: today(),
+});
+const estimateCategories = new Set(["install", "pipe", "sparepart", "otherService"]);
+function restoreEstimate(value, category) {
+  if (!value || typeof value !== "object" || !estimateCategories.has(category)) throw new Error("Data penawaran tidak valid.");
+  const defaults = emptyEstimate();
+  return {
+    ...defaults, ...value, mode: category,
+    groups: Array.isArray(value.groups) && value.groups.length ? value.groups : defaults.groups,
+    installManualItems: Array.isArray(value.installManualItems) ? value.installManualItems : [],
+    pipeItems: value.pipeItems && typeof value.pipeItems === "object" ? value.pipeItems : defaults.pipeItems,
+    manualItems: Array.isArray(value.manualItems) ? value.manualItems : [],
+    sparepartItems: Array.isArray(value.sparepartItems) ? value.sparepartItems : [],
+    otherServiceItems: Array.isArray(value.otherServiceItems) ? value.otherServiceItems : [],
+  };
+}
 
 function Button({ children, onClick, active, disabled }) {
   return <button type="button" onClick={onClick} disabled={disabled} style={{ border: `1px solid ${active ? cs.accent : cs.border}`, background: active ? `${cs.accent}20` : cs.card, color: active ? cs.accent : cs.text, borderRadius: 9, padding: "8px 12px", fontWeight: active ? 800 : 600, cursor: disabled ? "wait" : "pointer", opacity: disabled ? 0.6 : 1 }}>{children}</button>;
@@ -49,40 +70,236 @@ function ManualEstimateItems({ items, onChange, inputStyle, labelStyle, title = 
   );
 }
 
-export default function QuickEstimateView({ showNotif }) {
+export default function QuickEstimateView({ showNotif, supabase, currentUser }) {
   const [mode, setMode] = useState("install");
   const [workType, setWorkType] = useState("new");
   const [groups, setGroups] = useState([initialGroup()]);
+  const [installManualItems, setInstallManualItems] = useState([]);
   const [pipeUnits, setPipeUnits] = useState(1);
   const [pipeItems, setPipeItems] = useState(initialPipeItems);
   const [manualItems, setManualItems] = useState([]);
   const [sparepartItems, setSparepartItems] = useState([]);
-  const [sparepartNotes, setSparepartNotes] = useState("");
+  const [sparepartNotes, setSparepartNotes] = useState(QUICK_ESTIMATE_SPAREPART_TERMS);
   const [otherServiceItems, setOtherServiceItems] = useState([]);
-  const [otherServiceNotes, setOtherServiceNotes] = useState("");
+  const [otherServiceNotes, setOtherServiceNotes] = useState(QUICK_ESTIMATE_OTHER_SERVICE_TERMS);
   const [customer, setCustomer] = useState("");
   const [address, setAddress] = useState("");
   const [date, setDate] = useState(today());
   const [exporting, setExporting] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [saveStatus, setSaveStatus] = useState("idle");
+  const [saveMethod, setSaveMethod] = useState("auto");
+  const [saveError, setSaveError] = useState("");
+  const [activeHistoryId, setActiveHistoryId] = useState(null);
   const cardRef = useRef(null);
+  const activeIdRef = useRef(null);
+  const activeIdsByModeRef = useRef({});
+  const draftsByModeRef = useRef({});
+  const revisionsRef = useRef({});
+  const modeRef = useRef(mode);
+  const lastSnapshotRef = useRef(null);
+  const pendingSaveRef = useRef(null);
+  const saveTimerRef = useRef(null);
+  const saveQueueRef = useRef(Promise.resolve(true));
+  const saveVersionRef = useRef(0);
+  const historyRequestRef = useRef(0);
+  const snapshot = useMemo(() => ({
+    mode, workType, groups, installManualItems, pipeUnits, pipeItems, manualItems,
+    sparepartItems, sparepartNotes, otherServiceItems, otherServiceNotes, customer, address, date,
+  }), [mode, workType, groups, installManualItems, pipeUnits, pipeItems, manualItems, sparepartItems, sparepartNotes, otherServiceItems, otherServiceNotes, customer, address, date]);
+  const snapshotString = JSON.stringify(snapshot);
+
+  useEffect(() => {
+    if (!supabase || !currentUser?.id) return;
+    const request = ++historyRequestRef.current;
+    setHistoryLoading(true);
+    setHistoryError("");
+    supabase.from("quick_estimate_history")
+      .select("id,category,customer_name,payload,revision,created_at,updated_at")
+      .eq("user_id", currentUser.id).eq("category", mode)
+      .order("updated_at", { ascending: false }).limit(5)
+      .then(({ data, error }) => {
+        if (request !== historyRequestRef.current) return;
+        if (error) { setHistoryError("Riwayat belum dapat dibuka. Periksa koneksi atau migrasi database."); setHistory([]); }
+        else setHistory(data || []);
+        setHistoryLoading(false);
+      }).catch(() => {
+        if (request !== historyRequestRef.current) return;
+        setHistoryError("Riwayat belum dapat dibuka. Periksa koneksi atau migrasi database.");
+        setHistory([]); setHistoryLoading(false);
+      });
+    return () => { historyRequestRef.current++; };
+  }, [supabase, currentUser?.id, mode]);
+
+  const queueSave = ({ id, category, payload, version, manual = false }) => {
+    const job = saveQueueRef.current.catch(() => false).then(async () => {
+      const customer_name = String(payload.customer || "").slice(0, 200);
+      const knownRevision = revisionsRef.current[id];
+      const { data, error } = knownRevision
+        ? await supabase.from("quick_estimate_history")
+          .update({ customer_name, payload })
+          .eq("id", id).eq("user_id", currentUser.id).eq("revision", knownRevision)
+          .select("id,category,customer_name,payload,revision,created_at,updated_at").maybeSingle()
+        : await supabase.from("quick_estimate_history")
+          .insert({ id, user_id: currentUser.id, category, customer_name, payload })
+          .select("id,category,customer_name,payload,revision,created_at,updated_at").single();
+      if (error) throw error;
+      if (!data) throw new Error("Penawaran telah berubah di perangkat lain. Salin revisi ini sebagai penawaran baru agar tidak menimpa versi terbaru.");
+      revisionsRef.current[id] = data.revision;
+      if (modeRef.current === category) setHistory(rows => [data, ...rows.filter(row => row.id !== id)].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 5));
+      if (activeIdRef.current === id && saveVersionRef.current === version) {
+        setSaveStatus("saved"); setSaveMethod(manual ? "manual" : "auto"); setSaveError("");
+      }
+      return true;
+    }).catch(error => {
+      const message = error.message?.startsWith("Penawaran telah berubah")
+        ? error.message : "Riwayat belum tersimpan. Periksa koneksi atau hubungi admin aplikasi.";
+      if (activeIdRef.current === id) { setSaveStatus("error"); setSaveError(message); }
+      showNotif?.(message);
+      return false;
+    });
+    saveQueueRef.current = job;
+    return job;
+  };
+
+  useEffect(() => {
+    if (snapshotString === lastSnapshotRef.current) return;
+    const previousMode = lastSnapshotRef.current ? JSON.parse(lastSnapshotRef.current).mode : null;
+    lastSnapshotRef.current = snapshotString;
+    modeRef.current = mode;
+    if (previousMode === null || previousMode !== mode || !supabase || !currentUser?.id) return;
+    draftsByModeRef.current[mode] = snapshot;
+    const id = activeIdRef.current || crypto.randomUUID();
+    activeIdRef.current = id;
+    activeIdsByModeRef.current[mode] = id;
+    setActiveHistoryId(id);
+    setSaveStatus("saving");
+    setSaveMethod("auto");
+    setSaveError("");
+    const version = ++saveVersionRef.current;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    pendingSaveRef.current = () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      pendingSaveRef.current = null;
+      return queueSave({ id, category: mode, payload: snapshot, version });
+    };
+    saveTimerRef.current = setTimeout(() => pendingSaveRef.current?.(), 650);
+  }, [snapshotString, mode, supabase, currentUser?.id]);
+
+  useEffect(() => () => { pendingSaveRef.current?.(); }, []);
+
+  const flushSave = async () => {
+    if (pendingSaveRef.current) return pendingSaveRef.current();
+    return saveQueueRef.current;
+  };
+  const saveNow = async () => {
+    if (!supabase || !currentUser?.id) return;
+    if (saveStatus === "error" && saveError.startsWith("Penawaran telah berubah")) {
+      showNotif?.(saveError);
+      return;
+    }
+    if (pendingSaveRef.current || saveStatus === "saving") {
+      const requestedVersion = saveVersionRef.current;
+      setSaveMethod("manual");
+      const saved = await flushSave();
+      if (saved && requestedVersion === saveVersionRef.current) {
+        setSaveMethod("manual"); showNotif?.("✅ Penawaran tersimpan dalam riwayat.");
+      }
+      return;
+    }
+    if (activeIdRef.current && saveStatus === "saved" && lastSnapshotRef.current === snapshotString) {
+      setSaveMethod("manual"); showNotif?.("✅ Penawaran sudah tersimpan dalam riwayat.");
+      return;
+    }
+    const id = activeIdRef.current || crypto.randomUUID();
+    activeIdRef.current = id;
+    activeIdsByModeRef.current[mode] = id;
+    draftsByModeRef.current[mode] = snapshot;
+    lastSnapshotRef.current = snapshotString;
+    setActiveHistoryId(id); setSaveStatus("saving"); setSaveMethod("manual"); setSaveError("");
+    const version = ++saveVersionRef.current;
+    const saved = await queueSave({ id, category: mode, payload: snapshot, version, manual: true });
+    if (saved && version === saveVersionRef.current) showNotif?.("✅ Penawaran tersimpan dalam riwayat.");
+  };
+  const applySnapshot = (value) => {
+    lastSnapshotRef.current = JSON.stringify(value);
+    modeRef.current = value.mode;
+    setMode(value.mode); setWorkType(value.workType); setGroups(value.groups);
+    setInstallManualItems(value.installManualItems); setPipeUnits(value.pipeUnits); setPipeItems(value.pipeItems);
+    setManualItems(value.manualItems); setSparepartItems(value.sparepartItems); setSparepartNotes(value.sparepartNotes);
+    setOtherServiceItems(value.otherServiceItems); setOtherServiceNotes(value.otherServiceNotes);
+    setCustomer(value.customer); setAddress(value.address); setDate(value.date);
+  };
+  const switchCategory = async (nextMode) => {
+    if (nextMode === mode) return;
+    if (!(await flushSave())) return;
+    draftsByModeRef.current[mode] = snapshot;
+    activeIdRef.current = activeIdsByModeRef.current[nextMode] || null;
+    setActiveHistoryId(activeIdRef.current); setSaveStatus("idle"); setSaveError("");
+    setHistory([]); setHistoryLoading(true);
+    modeRef.current = nextMode;
+    if (draftsByModeRef.current[nextMode]) applySnapshot(draftsByModeRef.current[nextMode]);
+    else setMode(nextMode);
+  };
+  const openHistory = async (row, copy = false) => {
+    if (!(await flushSave())) return;
+    try {
+      const value = restoreEstimate(row.payload, row.category);
+      activeIdRef.current = copy ? crypto.randomUUID() : row.id;
+      if (!copy) revisionsRef.current[row.id] = row.revision;
+      activeIdsByModeRef.current[value.mode] = activeIdRef.current;
+      draftsByModeRef.current[value.mode] = value;
+      setActiveHistoryId(activeIdRef.current);
+      setSaveStatus(copy ? "saving" : "saved"); setSaveError("");
+      applySnapshot(value);
+      if (copy) queueSave({ id: activeIdRef.current, category: value.mode, payload: value, version: ++saveVersionRef.current });
+    } catch (error) { showNotif?.(`Gagal membuka penawaran: ${error.message}`); }
+  };
+  const resetEstimate = async () => {
+    if (!(await flushSave())) return;
+    activeIdRef.current = null; activeIdsByModeRef.current = {}; draftsByModeRef.current = {};
+    setActiveHistoryId(null); setSaveStatus("idle"); setSaveError("");
+    applySnapshot(emptyEstimate());
+  };
+  const saveFailedRevisionAsNew = () => {
+    const id = crypto.randomUUID();
+    activeIdRef.current = id;
+    activeIdsByModeRef.current[mode] = id;
+    setActiveHistoryId(id); setSaveStatus("saving"); setSaveError("");
+    queueSave({ id, category: mode, payload: snapshot, version: ++saveVersionRef.current });
+  };
   const isManualOffer = mode === "sparepart" || mode === "otherService";
   const estimate = useMemo(() => mode === "install"
-    ? calculateInstallEstimate({ groups, workType })
+    ? calculateInstallEstimate({ groups, workType, manualItems: installManualItems })
     : mode === "sparepart" ? calculateManualEstimate(sparepartItems)
       : mode === "otherService" ? calculateManualEstimate(otherServiceItems)
-        : calculatePipeReplacementEstimate({ units: pipeUnits, selected: pipeItems, manualItems }), [mode, groups, workType, pipeUnits, pipeItems, manualItems, sparepartItems, otherServiceItems]);
-  const activeManualItems = mode === "sparepart" ? sparepartItems : mode === "otherService" ? otherServiceItems : mode === "pipe" ? manualItems : [];
+        : calculatePipeReplacementEstimate({ units: pipeUnits, selected: pipeItems, manualItems }), [mode, groups, workType, installManualItems, pipeUnits, pipeItems, manualItems, sparepartItems, otherServiceItems]);
+  const activeManualItems = mode === "sparepart" ? sparepartItems : mode === "otherService" ? otherServiceItems : mode === "pipe" ? manualItems : installManualItems;
   const hasInvalidManualItems = activeManualItems.some(item => manualEstimateItemError(item));
-  const workLabel = mode === "sparepart" ? "Sparepart" : mode === "otherService" ? "Jasa Lain" : mode === "pipe" ? "Pergantian Instalasi Pipa" : workType === "new" ? "Pasang AC Baru" : "Bongkar Pasang AC";
+  const hasInvalidMixedGroups = mode === "install" && workType === "mixed" && groups.some(group => mixedInstallGroupError(group));
+  const workLabel = mode === "sparepart" ? "Sparepart" : mode === "otherService" ? "Jasa Lain" : mode === "pipe" ? "Pergantian Instalasi Pipa" : workType === "new" ? "Pasang AC Baru" : workType === "mixed" ? "Bongkar & Pasang Terpisah" : "Bongkar Pasang AC";
 
-  const documentTitle = isManualOffer ? `Penawaran ${workLabel}` : `Estimasi ${workLabel}`;
+  const documentTitle = mode === "install" ? `Estimasi Penawaran ${workLabel}` : isManualOffer ? `Penawaran ${workLabel}` : `Estimasi ${workLabel}`;
   const notes = mode === "sparepart" ? sparepartNotes : otherServiceNotes;
-  const terms = isManualOffer ? notes.split("\n").map(line => line.trim()).filter(Boolean) : QUICK_ESTIMATE_TERMS;
+  const terms = isManualOffer ? estimateTermLines(notes) : quickEstimateTermsFor(mode, workType);
   const footer = isManualOffer ? "Penawaran awal sesuai rincian item di atas, di luar quotation resmi AClean." : "Estimasi awal — harga final setelah survei teknisi dan persetujuan customer.";
   const updateGroup = (index, key, value) => setGroups(rows => rows.map((row, i) => i === index ? { ...row, [key]: value } : row));
+  const switchToMixed = () => {
+    setGroups(rows => rows.map(group => ({
+      ...group,
+      removeQty: group.removeQty ?? (workType === "move" ? group.qty : 0),
+      installQty: group.installQty ?? group.qty,
+      installKind: group.installKind ?? (workType === "move" ? "reinstall" : "new"),
+    })));
+    setWorkType("mixed");
+  };
   const setPipeItem = (key, field, value) => setPipeItems(prev => ({ ...prev, [key]: { ...prev[key], [field]: value } }));
   const makePdf = async () => {
     if (hasInvalidManualItems) { showNotif?.("Lengkapi atau hapus item manual yang belum valid sebelum mengunduh."); return; }
+    if (hasInvalidMixedGroups) { showNotif?.("Periksa QTY bongkar/pasang dan jenis pasang pada setiap tipe AC."); return; }
     if (!estimate.rows.length) { showNotif?.("Tambahkan jumlah atau material terlebih dahulu."); return; }
     setExporting(true);
     try {
@@ -99,6 +316,7 @@ export default function QuickEstimateView({ showNotif }) {
   };
   const makeJpeg = async () => {
     if (hasInvalidManualItems) { showNotif?.("Lengkapi atau hapus item manual yang belum valid sebelum mengunduh."); return; }
+    if (hasInvalidMixedGroups) { showNotif?.("Periksa QTY bongkar/pasang dan jenis pasang pada setiap tipe AC."); return; }
     if (!estimate.rows.length) { showNotif?.("Tambahkan item terlebih dahulu."); return; }
     if (!cardRef.current) return;
     setExporting(true);
@@ -119,14 +337,30 @@ export default function QuickEstimateView({ showNotif }) {
 
   return <div style={{ display: "grid", gap: 14 }}>
     <div style={{ ...panelStyle, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-      <div><div style={{ fontWeight: 800, color: cs.text, fontSize: 16 }}>⚡ Estimasi Cepat</div><div style={{ color: cs.muted, fontSize: 12, marginTop: 3 }}>Hitung jasa dan material untuk penawaran awal tanpa membuat quotation resmi.</div></div>
+      <div><div style={{ fontWeight: 800, color: cs.text, fontSize: 16 }}>⚡ {mode === "install" ? documentTitle : "Estimasi Cepat"}</div><div style={{ color: cs.muted, fontSize: 12, marginTop: 3 }}>Hitung jasa dan material untuk penawaran awal tanpa membuat quotation resmi.</div></div>
       <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-        <Button active={mode === "install"} onClick={() => setMode("install")}>Pasang & Bongkar Pasang</Button>
-        <Button active={mode === "pipe"} onClick={() => setMode("pipe")}>Ganti Instalasi Pipa</Button>
-        <Button active={mode === "sparepart"} onClick={() => setMode("sparepart")}>Sparepart</Button>
-        <Button active={mode === "otherService"} onClick={() => setMode("otherService")}>Jasa Lain</Button>
+        <Button active={mode === "install"} onClick={() => switchCategory("install")}>Pasang & Bongkar Pasang</Button>
+        <Button active={mode === "pipe"} onClick={() => switchCategory("pipe")}>Ganti Instalasi Pipa</Button>
+        <Button active={mode === "sparepart"} onClick={() => switchCategory("sparepart")}>Sparepart</Button>
+        <Button active={mode === "otherService"} onClick={() => switchCategory("otherService")}>Jasa Lain</Button>
       </div>
     </div>
+
+    {supabase && currentUser?.id && <section aria-label="Riwayat Estimasi Cepat" style={{ ...panelStyle, display: "grid", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+        <div><strong style={{ color: cs.text, fontSize: 13 }}>Riwayat penawaran</strong><div style={{ color: cs.muted, fontSize: 11, marginTop: 3 }}>Lima penawaran terbaru untuk kategori ini, tersimpan dalam akun Anda. Simpan otomatis tetap aktif; tombol ini menyimpan sekarang.</div></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Button onClick={saveNow}>💾 {activeHistoryId ? "Simpan revisi" : "Simpan penawaran"}</Button>
+          <span role="status" style={{ color: saveStatus === "error" ? cs.red : cs.muted, fontSize: 11 }}>{saveStatus === "saving" ? saveMethod === "manual" ? "Menyimpan…" : "Menyimpan otomatis…" : saveStatus === "saved" ? saveMethod === "manual" ? "Tersimpan dalam riwayat" : "Tersimpan otomatis" : saveStatus === "error" ? "Gagal menyimpan" : "Belum disimpan"}</span>
+        </div>
+      </div>
+      {saveStatus === "error" && <div role="alert" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", color: cs.red, fontSize: 11 }}>{saveError}<Button onClick={saveFailedRevisionAsNew}>Simpan revisi sebagai baru</Button></div>}
+      {historyError && <div role="alert" style={{ color: cs.red, fontSize: 11 }}>{historyError}</div>}
+      {historyLoading ? <div style={{ color: cs.muted, fontSize: 11 }}>Memuat riwayat…</div> : history.length ? history.map(row => <div key={row.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", borderTop: `1px solid ${cs.border}`, paddingTop: 8 }}>
+        <div style={{ minWidth: 180, flex: "1 1 180px" }}><strong style={{ color: cs.text, fontSize: 12 }}>{row.customer_name?.trim() || "Tanpa nama customer"}</strong><div style={{ color: cs.muted, fontSize: 11 }}>{new Date(row.updated_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short" })}{activeHistoryId === row.id ? " · Sedang diedit" : ""}</div></div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><Button onClick={() => openHistory(row)}>Buka & edit</Button><Button onClick={() => openHistory(row, true)}>Salin jadi baru</Button></div>
+      </div>) : !historyError && <div style={{ color: cs.muted, fontSize: 11 }}>Belum ada penawaran tersimpan pada kategori ini.</div>}
+    </section>}
 
     <div style={{ ...panelStyle, display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 10 }}>
       <label style={labelStyle}>Nama customer<input style={inputStyle} value={customer} onChange={e => setCustomer(e.target.value)} placeholder="Nama customer" /></label>
@@ -138,15 +372,28 @@ export default function QuickEstimateView({ showNotif }) {
       <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
         <Button active={workType === "new"} onClick={() => setWorkType("new")}>Pasang AC Baru</Button>
         <Button active={workType === "move"} onClick={() => setWorkType("move")}>Bongkar Pasang AC</Button>
+        <Button active={workType === "mixed"} onClick={switchToMixed}>Bongkar & Pasang Terpisah</Button>
       </div>
+      {workType === "mixed" && <div style={{ color: cs.muted, fontSize: 12 }}>Isi QTY bongkar dan pasang sendiri untuk tiap ukuran AC. Material, vacuum, breket, duct tape, dan Freon hanya mengikuti QTY pasang.</div>}
       {groups.map((group, index) => <section key={index} style={{ ...panelStyle, display: "grid", gap: 12 }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}><strong style={{ color: cs.text }}>Tipe AC #{index + 1}</strong>{groups.length > 1 && <Button onClick={() => setGroups(rows => rows.filter((_, i) => i !== index))}>Hapus tipe</Button>}</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flex: "1 1 260px" }}>
+            <strong style={{ color: cs.text, whiteSpace: "nowrap" }}>Tipe AC #{index + 1}</strong>
+            <input aria-label={`Nama unit AC #${index + 1}`} value={group.name ?? ""} onChange={e => updateGroup(index, "name", e.target.value)} placeholder={`Contoh: Ruang Tamu (AC#${index + 1})`} maxLength={80} style={{ ...inputStyle, width: "min(100%, 270px)" }} />
+          </div>
+          {groups.length > 1 && <Button onClick={() => setGroups(rows => rows.filter((_, i) => i !== index))}>Hapus tipe</Button>}
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 10 }}>
           <label style={labelStyle}>Ukuran AC (PK)<select value={group.pk} style={inputStyle} onChange={e => updateGroup(index, "pk", e.target.value)}>{["0.5", "0.75", "1", "1.5", "2", "2.5"].map(pk => <option key={pk} value={pk}>{pk} PK</option>)}</select></label>
-          <label style={labelStyle}>Jumlah unit<input type="number" min="1" step="1" value={group.qty} style={inputStyle} onChange={e => updateGroup(index, "qty", e.target.value)} /></label>
+          {workType === "mixed" ? <>
+            <label style={labelStyle}>QTY bongkar<input type="number" min="0" step="1" value={group.removeQty ?? 0} style={inputStyle} onChange={e => updateGroup(index, "removeQty", e.target.value)} /></label>
+            <label style={labelStyle}>QTY pasang<input type="number" min="0" step="1" value={group.installQty ?? 0} style={inputStyle} onChange={e => updateGroup(index, "installQty", e.target.value)} /></label>
+            <label style={labelStyle}>Jenis pasang<select value={group.installKind || "reinstall"} style={inputStyle} disabled={Number(group.installQty) === 0} onChange={e => updateGroup(index, "installKind", e.target.value)}><option value="reinstall">Pasang kembali (Indoor + Outdoor)</option><option value="new">Pasang AC baru</option></select></label>
+          </> : <label style={labelStyle}>Jumlah unit<input type="number" min="1" step="1" value={group.qty} style={inputStyle} onChange={e => updateGroup(index, "qty", e.target.value)} /></label>}
           <label style={labelStyle}>Panjang pipa / unit (m)<input type="number" min="0" value={group.pipeMeters} style={inputStyle} onChange={e => setGroups(rows => rows.map((row, i) => i === index ? { ...row, pipeMeters: e.target.value, ...(row.cableAuto ? { cableMeters: Number(e.target.value || 0) + 1 } : {}) } : row))} /></label>
           <label style={labelStyle}>Panjang kabel / unit (m)<input type="number" min="0" value={group.cableMeters} style={inputStyle} onChange={e => setGroups(rows => rows.map((row, i) => i === index ? { ...row, cableMeters: e.target.value, cableAuto: false } : row))} /></label>
         </div>
+        {workType === "mixed" && mixedInstallGroupError(group) && <div role="status" style={{ color: cs.yellow, fontSize: 11 }}>{mixedInstallGroupError(group)}</div>}
         {<>
           <div style={{ color: cs.muted, fontSize: 11 }}>Default kabel otomatis = pipa + 1 m. {group.cableAuto ? "Panjang kabel ikut berubah." : <button type="button" onClick={() => setGroups(rows => rows.map((row, i) => i === index ? { ...row, cableMeters: Number(row.pipeMeters || 0) + 1, cableAuto: true } : row))} style={{ padding: 0, border: 0, background: "none", color: cs.accent, cursor: "pointer" }}>Atur otomatis</button>} Jika kabel/pipa lama dipakai kembali, hilangkan centang. Tarif pipa mengikuti PK: 1 PK Rp150.000/m, 2 PK Rp170.000/m, 2,5 PK Rp240.000/m, 3 PK Rp280.000/m.</div>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
@@ -162,7 +409,8 @@ export default function QuickEstimateView({ showNotif }) {
           </div>
         </>}
       </section>)}
-      <Button onClick={() => setGroups(rows => [...rows, initialGroup()])}>＋ Tambah Tipe AC</Button>
+      <Button onClick={() => setGroups(rows => [...rows, workType === "mixed" ? { ...initialGroup(), removeQty: 0, installQty: 1, installKind: "reinstall" } : initialGroup()])}>＋ Tambah Tipe AC</Button>
+      <ManualEstimateItems items={installManualItems} onChange={setInstallManualItems} inputStyle={inputStyle} labelStyle={labelStyle} />
       <div style={{ color: cs.muted, fontSize: 11 }}>Untuk tipe cassette, standing, atau split duct, harga memerlukan konsultasi/survei lokasi.</div>
     </> : mode === "pipe" ? <>
       <div style={{ ...panelStyle, display: "grid", gap: 12 }}>
@@ -178,7 +426,16 @@ export default function QuickEstimateView({ showNotif }) {
         </div>)}
         <ManualEstimateItems items={manualItems} onChange={setManualItems} inputStyle={inputStyle} labelStyle={labelStyle} />
         <div style={{ display: "grid", gap: 8 }}><strong style={{ color: cs.text, fontSize: 12 }}>Freon (opsional)</strong>
-          {[["smallTopup", "Penambahan Freon AC 0,5–1,5 PK", 500000], ["smallFlush", "Kuras Vacum Freon AC 0,5–1,5 PK", 650000], ["largeTopup", "Penambahan Freon AC 2–2,5 PK", 1000000], ["largeFlush", "Kuras Vacum Freon AC 2–2,5 PK", 1150000]].map(([key, label, price]) => <Check key={key} checked={(pipeItems.freon || []).includes(key)} onChange={e => setPipeItems(prev => ({ ...prev, freon: e.target.checked ? [...(prev.freon || []), key] : (prev.freon || []).filter(value => value !== key) }))}>{label} · {money(price)}</Check>)}
+          {[["smallTopup", "Penambahan Freon AC 0,5–1,5 PK", 500000], ["smallFlush", "Kuras Vacum Freon AC 0,5–1,5 PK", 650000], ["largeTopup", "Penambahan Freon AC 2–2,5 PK", 1000000], ["largeFlush", "Kuras Vacum Freon AC 2–2,5 PK", 1150000]].map(([key, label, price]) => {
+            const selected = (pipeItems.freon || []).includes(key);
+            const qty = pipeItems.freonQty?.[key] ?? 1;
+            return <div key={key} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", alignItems: "center", gap: 8 }}>
+              <Check checked={selected} onChange={e => setPipeItems(prev => ({ ...prev, freon: e.target.checked ? [...(prev.freon || []), key] : (prev.freon || []).filter(value => value !== key) }))}>{label} · {money(price)}</Check>
+              {selected && <label style={{ ...labelStyle, maxWidth: 150 }}>QTY Freon<input aria-label={`QTY Freon ${label}`} type="number" min="1" step="1" value={qty} style={inputStyle}
+                onChange={e => setPipeItems(prev => ({ ...prev, freonQty: { ...prev.freonQty, [key]: Math.max(1, Math.trunc(Number(e.target.value) || 1)) } }))} /></label>}
+              {selected && <span style={{ color: cs.muted, fontSize: 11 }}>{money(Math.max(1, Math.trunc(Number(qty) || 1)) * price)}</span>}
+            </div>;
+          })}
         </div>
       </div>
     </> : <div style={{ ...panelStyle, display: "grid", gap: 14 }}>
@@ -186,21 +443,38 @@ export default function QuickEstimateView({ showNotif }) {
         title={documentTitle} description={mode === "sparepart" ? "Ketik nama atau spesifikasi sparepart, jumlah, satuan, dan harga satuan. Total mengikuti item yang Anda masukkan." : "Ketik ducting atau pekerjaan lain, jumlah, satuan, dan harga satuan. Total mengikuti item yang Anda masukkan tanpa tarif otomatis."}
         placeholder={mode === "sparepart" ? "Contoh: Kapasitor 35 µF merek ..." : "Contoh: Pembuatan ducting galvanis"} addLabel={mode === "sparepart" ? "＋ Tambah Sparepart" : "＋ Tambah Jasa Lain"} />
       <label style={labelStyle}>Ketentuan & catatan (opsional)
-        <textarea rows={4} style={{ ...inputStyle, resize: "vertical" }} value={notes} onChange={e => (mode === "sparepart" ? setSparepartNotes : setOtherServiceNotes)(e.target.value)}
-          placeholder="Ketik ketentuan penawaran, garansi, atau keterangan lain. Satu poin per baris; ikut tercetak di PDF/JPEG." />
+        <textarea rows={mode === "sparepart" ? 14 : 10} style={{ ...inputStyle, resize: "vertical" }} value={notes} onChange={e => (mode === "sparepart" ? setSparepartNotes : setOtherServiceNotes)(e.target.value)}
+          placeholder="Ketik ketentuan penawaran, garansi, atau keterangan lain. Isi ini ikut tercetak di PDF/JPEG." />
       </label>
     </div>}
 
     <section ref={cardRef} style={{ background: "#fff", color: "#172033", border: "1px solid #dbe2ea", borderRadius: 14, padding: 18, display: "grid", gap: 12 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", borderBottom: "2px solid #087f8c", paddingBottom: 12 }}><div><div style={{ color: "#087f8c", fontWeight: 900, fontSize: 20 }}>AClean Service</div><div style={{ color: "#64748b", fontSize: 11 }}>Estimasi biaya · 0812-8989-8937 · aclean.id</div></div><div style={{ textAlign: "right", color: "#64748b", fontSize: 11 }}>{isManualOffer ? documentTitle.toLocaleUpperCase("id-ID") : "ESTIMASI CEPAT"}<br />{date}</div></div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", borderBottom: "2px solid #315ba8", paddingBottom: 12 }}>
+        <div>
+          <div style={{ color: "#315ba8", fontWeight: 900, fontSize: 26, lineHeight: 1.1 }}>AClean Service</div>
+          <div style={{ color: "#334155", fontWeight: 700, fontSize: 12, marginTop: 3 }}>Profesional Air Conditioning Service</div>
+          <div style={{ color: "#64748b", fontSize: 11, marginTop: 4 }}>Estimasi biaya · 0812-8989-8937 · aclean.id</div>
+          <div style={{ color: "#475569", fontSize: 11, marginTop: 4 }}>Payment : <strong style={{ color: "#172033" }}>BCA 8830883011</strong> - <strong style={{ color: "#172033" }}>Malda Retta</strong></div>
+        </div>
+        <div style={{ textAlign: "right", color: "#64748b", fontSize: 11 }}>{mode === "install" || isManualOffer ? documentTitle.toLocaleUpperCase("id-ID") : "ESTIMASI CEPAT"}<br />{date}</div>
+      </div>
       <div><div style={{ fontSize: 16, fontWeight: 800 }}>{documentTitle}</div><div style={{ marginTop: 5, fontSize: 12 }}>Customer: <b>{customer || "—"}</b>{address && <> · Lokasi: {address}</>}</div></div>
-      <div style={{ overflowX: "auto" }}><table style={{ width: "100%", minWidth: 640, tableLayout: "fixed", overflowWrap: "anywhere", borderCollapse: "collapse", fontSize: 11 }}><thead><tr style={{ background: "#e8f6f7", textAlign: "left" }}>{["Rincian pekerjaan", "Jumlah", "Harga satuan", "Subtotal"].map(label => <th key={label} style={{ padding: 8, width: label === "Rincian pekerjaan" ? "44%" : label === "Jumlah" ? "14%" : "21%", borderBottom: "1px solid #b7dce0" }}>{label}</th>)}</tr></thead><tbody>{estimate.rows.map((row, i) => <tr key={`${row.label}-${i}`}><td style={{ padding: 8, borderBottom: "1px solid #e2e8f0" }}>{row.label}</td><td style={{ padding: 8, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{row.qty} {row.unit}</td><td style={{ padding: 8, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{money(row.unitPrice)}</td><td style={{ padding: 8, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{money(row.total)}</td></tr>)}</tbody></table></div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 9, padding: "12px 14px", background: "#e8f6f7", color: "#087f8c", fontWeight: 900, fontSize: 16 }}><span>{isManualOffer ? "TOTAL PENAWARAN" : "PERKIRAAN TOTAL"}</span><span>{money(estimate.total)}</span></div>
-      {terms.length > 0 && <div style={{ borderTop: "1px solid #dbe2ea", paddingTop: 8 }}><strong style={{ fontSize: 11 }}>Ketentuan & catatan</strong><ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 10, lineHeight: 1.5, color: "#334155" }}>{terms.map((term, i) => <li key={i} style={{ marginBottom: 3 }}>{term}</li>)}</ul></div>}
+      <div style={{ overflowX: "auto" }}><table style={{ width: "100%", minWidth: 640, tableLayout: "fixed", overflowWrap: "anywhere", borderCollapse: "collapse", fontSize: 11 }}><thead><tr style={{ background: "#eff2fa", textAlign: "left" }}>{["Rincian pekerjaan", "Jumlah", "Harga satuan", "Subtotal"].map((label, index) => <th key={label} style={{ padding: 8, width: label === "Rincian pekerjaan" ? "44%" : label === "Jumlah" ? "14%" : "21%", borderBottom: "1px solid #c1d0e8", borderRight: index < 3 ? "1px solid #cbd5e1" : undefined, fontSize: 13, fontWeight: 800 }}>{label}</th>)}</tr></thead><tbody>{estimate.rows.map((row, i) => <Fragment key={`${row.label}-${i}`}>
+        {mode === "install" && row.groupTitle && <tr data-estimate-group-heading="" style={{ background: row.groupOrder % 2 ? "#dcecff" : "#eaf4ff", color: "#204d73" }}>
+          <td style={{ padding: "9px 11px", borderLeft: "3px solid #8bbce9", borderRight: "1px solid #cbd5e1", borderBottom: "1px solid #c6ddf5" }}><strong style={{ fontSize: 12 }}>{row.groupTitle}</strong></td>
+          <td style={{ borderRight: "1px solid #cbd5e1", borderBottom: "1px solid #c6ddf5" }} />
+          <td style={{ borderRight: "1px solid #cbd5e1", borderBottom: "1px solid #c6ddf5" }} />
+          <td style={{ padding: "9px 11px", borderBottom: "1px solid #c6ddf5", textAlign: "right", whiteSpace: "nowrap", fontSize: 10, fontWeight: 700 }}>{row.groupDetail}</td>
+        </tr>}
+        <tr><td style={{ padding: 8, borderBottom: "1px solid #e2e8f0", borderRight: "1px solid #cbd5e1" }}>{row.label}</td><td style={{ padding: 8, borderBottom: "1px solid #e2e8f0", borderRight: "1px solid #cbd5e1", whiteSpace: "nowrap" }}>{row.qty} {row.unit}</td><td style={{ padding: 8, borderBottom: "1px solid #e2e8f0", borderRight: "1px solid #cbd5e1", whiteSpace: "nowrap" }}>{money(row.unitPrice)}</td><td style={{ padding: 8, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{money(row.total)}</td></tr>
+      </Fragment>)}</tbody></table></div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 9, padding: "12px 14px", background: "#eff2fa", color: "#315ba8", fontWeight: 900, fontSize: 16 }}><span>{isManualOffer ? "TOTAL PENAWARAN" : "PERKIRAAN TOTAL"}</span><span>{money(estimate.total)}</span></div>
+      {terms.length > 0 && <div style={{ borderTop: "1px solid #dbe2ea", paddingTop: 8, display: "grid", gap: 5, fontSize: 10, lineHeight: 1.5, color: "#334155" }}>{terms.map((term, i) => { const { kind, spans } = estimateTermParts(term); return <div key={i} style={{ marginTop: kind === "section" ? 5 : 0, fontSize: kind === "title" ? 11 : 10, fontWeight: kind === "title" || (kind === "section" && !spans.some(span => span.bold)) ? 700 : 400, paddingLeft: kind === "bullet" ? 12 : 0 }}>{kind === "bullet" && "• "}{spans.map((span, j) => <span key={j} style={{ fontWeight: span.bold ? 700 : undefined, fontStyle: span.italic ? "italic" : undefined }}>{span.text}</span>)}</div>; })}</div>}
       <div style={{ textAlign: "center", color: "#64748b", borderTop: "1px solid #dbe2ea", paddingTop: 8, fontSize: 10 }}>{footer}</div>
     </section>
     {hasInvalidManualItems && <div role="status" style={{ color: cs.muted, fontSize: 12 }}>Lengkapi atau hapus item manual yang belum valid agar PDF/JPEG dapat diunduh.</div>}
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><Button disabled={exporting || hasInvalidManualItems || !estimate.rows.length} onClick={makePdf}>{exporting ? "Menyiapkan…" : "⬇ Unduh PDF"}</Button><Button disabled={exporting || hasInvalidManualItems || !estimate.rows.length} onClick={makeJpeg}>{exporting ? "Menyiapkan…" : "⬇ Unduh JPEG"}</Button><Button onClick={() => { setMode("install"); setWorkType("new"); setGroups([initialGroup()]); setPipeUnits(1); setPipeItems(initialPipeItems()); setManualItems([]); setSparepartItems([]); setSparepartNotes(""); setOtherServiceItems([]); setOtherServiceNotes(""); setCustomer(""); setAddress(""); setDate(today()); }}>Reset estimasi</Button></div>
-    {!isManualOffer && <details style={{ ...panelStyle, color: cs.muted, fontSize: 11 }}><summary style={{ cursor: "pointer", color: cs.text, fontWeight: 700 }}>Rumus harga dan asumsi estimator</summary><ul style={{ lineHeight: 1.6 }}>{QUICK_ESTIMATE_TERMS.map((term, i) => <li key={i}>{term}</li>)}</ul><p>Contoh referensi website untuk 1 unit pasang baru: jasa Rp400.000 + pipa 4 m × Rp150.000 + kabel 5 m × Rp35.000 + vacum Rp50.000 + breket Rp150.000 + duct tape Rp20.000 = Rp1.395.000.</p><p>Contoh pergantian pipa: jasa 1 unit Rp200.000 + pipa Hoda 1 PK 4 m Rp600.000 + kabel 3×1,5 4 m Rp140.000 + duct tape lem 1 pcs Rp20.000 = Rp960.000.</p></details>}
+    {hasInvalidMixedGroups && <div role="status" style={{ color: cs.yellow, fontSize: 12 }}>Periksa QTY bongkar/pasang dan jenis pasang pada setiap tipe AC sebelum mengunduh.</div>}
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><Button disabled={exporting || hasInvalidManualItems || hasInvalidMixedGroups || !estimate.rows.length} onClick={makePdf}>{exporting ? "Menyiapkan…" : "⬇ Unduh PDF"}</Button><Button disabled={exporting || hasInvalidManualItems || hasInvalidMixedGroups || !estimate.rows.length} onClick={makeJpeg}>{exporting ? "Menyiapkan…" : "⬇ Unduh JPEG"}</Button><Button onClick={resetEstimate}>Reset estimasi</Button></div>
+    {!isManualOffer && <details style={{ ...panelStyle, color: cs.muted, fontSize: 11 }}><summary style={{ cursor: "pointer", color: cs.text, fontWeight: 700 }}>Rumus harga dan asumsi estimator</summary><p>Contoh referensi website untuk 1 unit pasang baru: jasa Rp400.000 + pipa 4 m × Rp150.000 + kabel 5 m × Rp35.000 + vacum Rp50.000 + breket Rp150.000 + duct tape Rp20.000 = Rp1.395.000.</p><p>Contoh pergantian pipa: jasa 1 unit Rp200.000 + pipa Hoda 1 PK 4 m Rp600.000 + kabel 3×1,5 4 m Rp140.000 + duct tape lem 1 pcs Rp20.000 = Rp960.000.</p></details>}
   </div>;
 }

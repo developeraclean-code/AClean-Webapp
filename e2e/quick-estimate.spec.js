@@ -34,6 +34,103 @@ async function download(page, format, filename) {
   }
   expect(data.subarray(0,format==='PDF'?5:2).toString('hex')).toBe(format==='PDF'?'255044462d':'ffd8');
 }
+test('five recent offers can be reopened, revised and copied after reload',async({page})=>{
+  await page.goto('/preview/quick-estimate/?history=1');
+  await open(page);
+  const history=page.getByRole('region',{name:'Riwayat Estimasi Cepat'});
+  await page.getByLabel('Nama customer',{exact:true}).fill('Pelanggan Pertama');
+  await expect(history.getByText('Tersimpan otomatis',{exact:true})).toBeVisible();
+  await page.reload();
+  await open(page);
+  await expect(history.getByText('Pelanggan Pertama',{exact:true})).toBeVisible();
+  await history.getByRole('button',{name:'Buka & edit'}).click();
+  await expect(page.getByLabel('Nama customer',{exact:true})).toHaveValue('Pelanggan Pertama');
+  await page.getByLabel('Panjang pipa / unit (m)').fill('7');
+  await expect(history.getByText('Menyimpan otomatis…',{exact:true})).toBeVisible();
+  await expect(history.getByText('Tersimpan otomatis',{exact:true})).toBeVisible();
+  await page.reload();
+  await open(page);
+  await history.getByRole('button',{name:'Buka & edit'}).click();
+  await expect(page.getByLabel('Panjang pipa / unit (m)')).toHaveValue('7');
+  await history.getByRole('button',{name:'Salin jadi baru'}).click();
+  await expect(history.getByText('Tersimpan otomatis',{exact:true})).toBeVisible();
+  await expect(history.getByRole('button',{name:'Buka & edit'})).toHaveCount(2);
+  for (let index=2; index<=5; index++) {
+    await page.getByRole('button',{name:'Reset estimasi',exact:true}).click();
+    await page.getByLabel('Nama customer',{exact:true}).fill(`Pelanggan ${index}`);
+    await expect(history.getByText('Tersimpan otomatis',{exact:true})).toBeVisible();
+  }
+  await expect(history.getByRole('button',{name:'Buka & edit'})).toHaveCount(5);
+  await expect(history.getByText('Pelanggan Pertama',{exact:true})).toHaveCount(1);
+  await page.getByRole('button',{name:'Ganti Instalasi Pipa',exact:true}).click();
+  await expect(history.getByRole('button',{name:'Buka & edit'})).toHaveCount(0);
+  await page.getByLabel('Nama customer',{exact:true}).fill('Penawaran Pipa');
+  await expect(history.getByText('Tersimpan otomatis',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Pasang & Bongkar Pasang',exact:true}).click();
+  await expect(history.getByRole('button',{name:'Buka & edit'})).toHaveCount(5);
+  await expect(page.getByLabel('Nama customer',{exact:true})).toHaveValue('Pelanggan 5');
+  await page.getByRole('button',{name:'Ganti Instalasi Pipa',exact:true}).click();
+  await expect(page.getByLabel('Nama customer',{exact:true})).toHaveValue('Penawaran Pipa');
+});
+test('manual save creates an offer and confirms revisions immediately',async({page})=>{
+  await page.goto('/preview/quick-estimate/?history=1');
+  await open(page);
+  const history=page.getByRole('region',{name:'Riwayat Estimasi Cepat'});
+  await expect(history.getByText('Belum disimpan',{exact:true})).toBeVisible();
+  await history.getByRole('button',{name:'💾 Simpan penawaran'}).click();
+  await expect(history.getByText('Tersimpan dalam riwayat',{exact:true})).toBeVisible();
+  await expect(history.getByRole('button',{name:'Buka & edit'})).toHaveCount(1);
+  await page.getByLabel('Nama customer',{exact:true}).fill('Pelanggan Simpan Manual');
+  await history.getByRole('button',{name:'💾 Simpan revisi'}).click();
+  await expect(history.getByText('Tersimpan dalam riwayat',{exact:true})).toBeVisible();
+  await expect(history.getByRole('button',{name:'Buka & edit'})).toHaveCount(1);
+  await page.reload();
+  await open(page);
+  await history.getByRole('button',{name:'Buka & edit'}).click();
+  await expect(page.getByLabel('Nama customer',{exact:true})).toHaveValue('Pelanggan Simpan Manual');
+});
+test('a revision from another device cannot be overwritten silently',async({page})=>{
+  await page.goto('/preview/quick-estimate/?history=1');
+  await open(page);
+  const history=page.getByRole('region',{name:'Riwayat Estimasi Cepat'});
+  await page.getByLabel('Nama customer',{exact:true}).fill('Draft Perangkat Ini');
+  await expect(history.getByText('Tersimpan otomatis',{exact:true})).toBeVisible();
+  await page.evaluate(() => {
+    const key='aclean-quick-estimate-preview-history';
+    const rows=JSON.parse(localStorage.getItem(key));
+    rows[0].revision += 1;
+    rows[0].customer_name='Versi Perangkat Lain';
+    rows[0].payload.customer='Versi Perangkat Lain';
+    localStorage.setItem(key,JSON.stringify(rows));
+  });
+  await page.getByLabel('Alamat / lokasi').fill('Revisi yang perlu diselamatkan');
+  await expect(history.getByRole('alert')).toContainText('Penawaran telah berubah di perangkat lain');
+  await history.getByRole('button',{name:'Simpan revisi sebagai baru'}).click();
+  await expect(history.getByText('Tersimpan otomatis',{exact:true})).toBeVisible();
+  await page.reload();
+  await open(page);
+  await expect(history.getByText('Versi Perangkat Lain',{exact:true})).toBeVisible();
+  await expect(history.getByRole('button',{name:'Buka & edit'})).toHaveCount(2);
+  await history.getByRole('button',{name:'Buka & edit'}).first().click();
+  await expect(page.getByLabel('Alamat / lokasi')).toHaveValue('Revisi yang perlu diselamatkan');
+});
+test('installation offer title follows the selected work type',async({page})=>{
+  await open(page);
+  for (const [choice,title] of [
+    ['Pasang AC Baru','Estimasi Penawaran Pasang AC Baru'],
+    ['Bongkar Pasang AC','Estimasi Penawaran Bongkar Pasang AC'],
+    ['Bongkar & Pasang Terpisah','Estimasi Penawaran Bongkar & Pasang Terpisah'],
+  ]) {
+    await page.getByRole('button',{name:choice,exact:true}).click();
+    await expect(page.getByText(`⚡ ${title}`,{exact:true})).toBeVisible();
+    await expect(page.locator('section').last()).toContainText(title.toLocaleUpperCase('id-ID'));
+    await expect(page.locator('section').last()).toContainText(title);
+  }
+  await page.getByRole('button',{name:'Ganti Instalasi Pipa',exact:true}).click();
+  await expect(page.getByText('⚡ Estimasi Cepat',{exact:true}).last()).toBeVisible();
+  await page.getByRole('button',{name:'Pasang & Bongkar Pasang',exact:true}).click();
+  await expect(page.getByText('⚡ Estimasi Penawaran Bongkar & Pasang Terpisah',{exact:true})).toBeVisible();
+});
 test('role guard allows Owner/Admin and revokes access immediately',async({page})=>{
   await open(page);
   for(const role of ['Finance','Teknisi','Supervisor','']) {
@@ -45,6 +142,26 @@ test('role guard allows Owner/Admin and revokes access immediately',async({page}
   await page.getByLabel('Role simulasi').selectOption('Admin');
   await expect(page.getByRole('button',{name:'Sparepart',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Jasa Lain',exact:true})).toBeVisible();
+});
+test('estimate header shows brand, service line and payment in every category',async({page})=>{
+  await open(page);
+  for (const category of ['Pasang & Bongkar Pasang','Ganti Instalasi Pipa','Sparepart','Jasa Lain']) {
+    await page.getByRole('button',{name:category,exact:true}).click();
+    const card=page.locator('section').last();
+    await expect(card.getByText('AClean Service',{exact:true})).toHaveCSS('font-size','26px');
+    await expect(card.getByText('AClean Service',{exact:true})).toHaveCSS('color','rgb(49, 91, 168)');
+    await expect(card.getByText('Profesional Air Conditioning Service',{exact:true})).toBeVisible();
+    await expect(card.getByText('Estimasi biaya · 0812-8989-8937 · aclean.id',{exact:true})).toBeVisible();
+    await expect(card.getByText('Payment : BCA 8830883011 - Malda Retta',{exact:true})).toBeVisible();
+    await expect(card.getByText('BCA 8830883011',{exact:true})).toHaveCSS('font-weight','700');
+    await expect(card.getByText('Malda Retta',{exact:true})).toHaveCSS('font-weight','700');
+    await expect(card.locator('thead tr')).toHaveCSS('background-color','rgb(239, 242, 250)');
+    await expect(card.locator('thead th').first()).toHaveCSS('font-size','13px');
+    for (const column of [0,1,2]) await expect(card.locator('thead th').nth(column)).toHaveCSS('border-right-width','1px');
+    const total=card.getByText(/^(PERKIRAAN TOTAL|TOTAL PENAWARAN)$/).locator('..');
+    await expect(total).toHaveCSS('background-color','rgb(239, 242, 250)');
+    await expect(total).toHaveCSS('color','rgb(49, 91, 168)');
+  }
 });
 test('install defaults, cable auto/manual, multi-type and real downloads',async({page}, info)=>{
   await open(page);
@@ -63,6 +180,89 @@ test('install defaults, cable auto/manual, multi-type and real downloads',async(
   await page.getByLabel('Nama customer',{exact:true}).fill('SIMULASI Instalasi');
   await download(page,'PDF',`${info.project.name}-install.pdf`);
   await download(page,'JPEG',`${info.project.name}-install.jpg`);
+});
+test('three removals and one installation use separate quantities in preview and exports',async({page},info)=>{
+  await open(page);
+  await page.getByRole('button',{name:'Bongkar & Pasang Terpisah',exact:true}).click();
+  await page.getByLabel('QTY bongkar').fill('3');
+  await page.getByLabel('QTY pasang').fill('1');
+  await page.getByLabel('Jenis pasang').selectOption('reinstall');
+  await expect(page.getByText('Rp 1.845.000',{exact:true})).toBeVisible();
+  await expect(page.getByRole('row',{name:/Jasa Bongkar Unit AC/})).toContainText('3 unit');
+  await expect(page.getByRole('row',{name:/Jasa Pasang Kembali/})).toContainText('1 unit');
+  await expect(page.getByRole('row',{name:/Pipa AC/})).toContainText('4 m');
+  await download(page,'PDF',`${info.project.name}-3-bongkar-1-pasang.pdf`);
+  await download(page,'JPEG',`${info.project.name}-3-bongkar-1-pasang.jpg`);
+  await page.getByLabel('QTY pasang').fill('0');
+  await expect(page.getByText('Rp 450.000',{exact:true}).last()).toBeVisible();
+  await expect(page.getByRole('row',{name:/Pipa AC/})).toHaveCount(0);
+  await page.getByLabel('QTY bongkar').fill('0');
+  await expect(page.getByRole('button',{name:'⬇ Unduh PDF',exact:true})).toBeDisabled();
+  await page.getByLabel('QTY bongkar').fill('3');
+  await page.getByLabel('QTY pasang').fill('1');
+  await page.getByRole('button',{name:'＋ Tambah Tipe AC'}).click();
+  await page.getByLabel('Ukuran AC (PK)').last().selectOption('2.5');
+  await page.getByLabel('QTY bongkar').last().fill('1');
+  await page.getByLabel('QTY pasang').last().fill('0');
+  await expect(page.getByText('Rp 2.045.000',{exact:true})).toBeVisible();
+});
+test('installation manual items stay separate from AC units and pipe drafts',async({page},info)=>{
+  await open(page);
+  await page.getByRole('button',{name:'＋ Tambah Item Manual',exact:true}).click();
+  await expect(page.getByRole('button',{name:'⬇ Unduh PDF',exact:true})).toBeDisabled();
+  await page.getByLabel('Nama item 1',{exact:true}).fill('Pipa drain tambahan');
+  const row=page.getByLabel('Nama item 1',{exact:true}).locator('xpath=../..');
+  await row.getByLabel('Jumlah',{exact:true}).fill('2.5');
+  await row.getByLabel('Satuan',{exact:true}).fill('m');
+  await row.getByLabel('Harga satuan (Rp)',{exact:true}).fill('40000');
+  await expect(page.getByRole('row',{name:/Pipa drain tambahan/})).toContainText('Rp 100.000');
+  await expect(page.locator('tr[data-estimate-group-heading]')).toContainText(['Tipe AC #1','Item Manual']);
+  await expect(page.getByText('Rp 1.495.000',{exact:true})).toBeVisible();
+  await page.getByLabel('Jumlah unit').fill('3');
+  await expect(page.getByText('Rp 4.285.000',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Bongkar Pasang AC',exact:true}).click();
+  await expect(page.getByRole('row',{name:/Pipa drain tambahan/})).toContainText('Rp 100.000');
+  await page.getByRole('button',{name:'Bongkar & Pasang Terpisah',exact:true}).click();
+  await expect(page.getByRole('row',{name:/Pipa drain tambahan/})).toContainText('Rp 100.000');
+  await download(page,'PDF',`${info.project.name}-install-manual.pdf`);
+  await download(page,'JPEG',`${info.project.name}-install-manual.jpg`);
+  await page.getByRole('button',{name:'Ganti Instalasi Pipa',exact:true}).click();
+  await expect(page.getByLabel('Nama item 1',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Pasang & Bongkar Pasang',exact:true}).click();
+  await expect(page.getByLabel('Nama item 1',{exact:true})).toHaveValue('Pipa drain tambahan');
+  await page.getByRole('button',{name:'Reset estimasi'}).click();
+  await expect(page.getByLabel('Nama item 1',{exact:true})).toHaveCount(0);
+});
+test('custom names identify each AC group in preview and exports',async({page},info)=>{
+  await open(page);
+  await expect(page.locator('tr[data-estimate-group-heading]')).toContainText(['Tipe AC #1']);
+  await page.getByLabel('Nama unit AC #1').fill('Ruang Tamu (AC#1)');
+  await page.getByRole('button',{name:'＋ Tambah Tipe AC'}).click();
+  await page.getByLabel('Nama unit AC #2').fill('Ruang Living (AC#2)');
+  await page.getByLabel('Ukuran AC (PK)').last().selectOption('2');
+  await expect(page.getByRole('row',{name:/Jasa Pasang AC Baru.*1 PK.*Ruang Tamu/})).toBeVisible();
+  await expect(page.getByRole('row',{name:/Jasa Pasang AC Baru.*2 PK.*Ruang Living/})).toBeVisible();
+  const firstWorkRow=page.locator('tbody tr:not([data-estimate-group-heading])').first();
+  for (const column of [0,1,2]) await expect(firstWorkRow.locator('td').nth(column)).toHaveCSS('border-right-width','1px');
+  await expect(page.locator('tr[data-estimate-group-heading]')).toContainText(['Ruang Tamu (AC#1)','Ruang Living (AC#2)']);
+  for (const column of [0,1,2]) await expect(page.locator('tr[data-estimate-group-heading]').first().locator('td').nth(column)).toHaveCSS('border-right-width','1px');
+  await expect(page.locator('tr[data-estimate-group-heading]').first()).toHaveCSS('background-color','rgb(234, 244, 255)');
+  await expect(page.locator('tr[data-estimate-group-heading]').last()).toHaveCSS('background-color','rgb(220, 236, 255)');
+  await page.getByRole('button',{name:'Bongkar & Pasang Terpisah',exact:true}).click();
+  await expect(page.getByLabel('Nama unit AC #1')).toHaveValue('Ruang Tamu (AC#1)');
+  await expect(page.getByLabel('Nama unit AC #2')).toHaveValue('Ruang Living (AC#2)');
+  await expect(page.locator('table tbody')).toContainText('Ruang Tamu (AC#1)');
+  await expect(page.locator('table tbody')).toContainText('Ruang Living (AC#2)');
+  await download(page,'PDF',`${info.project.name}-named-units.pdf`);
+  await download(page,'JPEG',`${info.project.name}-named-units.jpg`);
+  await page.getByRole('button',{name:'Ganti Instalasi Pipa',exact:true}).click();
+  await expect(page.locator('tr[data-estimate-group-heading]')).toHaveCount(0);
+  await page.getByRole('button',{name:'Pasang & Bongkar Pasang',exact:true}).click();
+  await expect(page.getByLabel('Nama unit AC #2')).toHaveValue('Ruang Living (AC#2)');
+  await page.getByRole('button',{name:'Hapus tipe',exact:true}).first().click();
+  await expect(page.getByLabel('Nama unit AC #1')).toHaveValue('Ruang Living (AC#2)');
+  await page.getByRole('button',{name:'Reset estimasi'}).click();
+  await expect(page.getByLabel('Nama unit AC #1')).toBeEmpty();
 });
 test('pipe manual subtotal, invalid export, mode isolation, reset',async({page},info)=>{
   await open(page);
@@ -88,6 +288,7 @@ test('pipe manual subtotal, invalid export, mode isolation, reset',async({page},
 test('sparepart final documents, manual terms, zero price and long document',async({page},info)=>{
   await open(page);
   await page.getByRole('button',{name:'Sparepart',exact:true}).click();
+  await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue(/SYARAT & KETENTUAN PERGANTIAN SPAREPART & SERVICE ACLEAN/);
   await page.getByLabel('Nama customer',{exact:true}).fill('SIMULASI PT Pelanggan & Rekan');
   await add(page,'Kapasitor 35 µF',2,125000);
   await add(page,'Motor fan',1,450000);
@@ -106,11 +307,12 @@ test('sparepart final documents, manual terms, zero price and long document',asy
   await page.getByRole('button',{name:'Reset estimasi'}).click();
   await page.getByRole('button',{name:'Sparepart',exact:true}).click();
   await expect(page.locator('table tbody tr')).toHaveCount(0);
-  await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue('');
+  await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue(/SYARAT & KETENTUAN PERGANTIAN SPAREPART & SERVICE ACLEAN/);
 });
 test('jasa lain ducting uses manual pricing, own terms, exports and reset',async({page},info)=>{
   await open(page);
   await page.getByRole('button',{name:'Jasa Lain',exact:true}).click();
+  await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue(/SYARAT & KETENTUAN UMUM - KATEGORI JASA LAINNYA/);
   await expect(page.getByRole('button',{name:'⬇ Unduh PDF',exact:true})).toBeDisabled();
   await expect(page.getByRole('button',{name:'⬇ Unduh JPEG',exact:true})).toBeDisabled();
   await page.getByRole('button',{name:'＋ Tambah Jasa Lain',exact:true}).click();
@@ -128,14 +330,60 @@ test('jasa lain ducting uses manual pricing, own terms, exports and reset',async
   await download(page,'JPEG',`${info.project.name}-jasa-lain.jpg`);
   await page.getByRole('button',{name:'Sparepart',exact:true}).click();
   await expect(page.locator('table tbody tr')).toHaveCount(0);
-  await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue('');
+  await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue(/SYARAT & KETENTUAN PERGANTIAN SPAREPART & SERVICE ACLEAN/);
   await page.getByRole('button',{name:'Jasa Lain',exact:true}).click();
   await expect(page.getByLabel('Nama item 1',{exact:true})).toHaveValue('Ducting galvanis');
   await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue('Harga berlaku 14 hari.\nPengerjaan setelah survei.');
   await page.getByRole('button',{name:'Reset estimasi'}).click();
   await page.getByRole('button',{name:'Jasa Lain',exact:true}).click();
   await expect(page.locator('table tbody tr')).toHaveCount(0);
-  await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue('');
+  await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue(/SYARAT & KETENTUAN UMUM - KATEGORI JASA LAINNYA/);
+});
+
+test('pipe Freon QTY changes subtotal and survives a mode switch',async({page})=>{
+  await open(page);
+  await page.getByRole('button',{name:'Ganti Instalasi Pipa',exact:true}).click();
+  await page.getByLabel('Penambahan Freon AC 0,5–1,5 PK · Rp 500.000',{exact:true}).check();
+  await page.getByLabel('QTY Freon Penambahan Freon AC 0,5–1,5 PK').fill('3');
+  await expect(page.getByText('Rp 2.460.000',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Sparepart',exact:true}).click();
+  await page.getByRole('button',{name:'Ganti Instalasi Pipa',exact:true}).click();
+  await expect(page.getByLabel('QTY Freon Penambahan Freon AC 0,5–1,5 PK')).toHaveValue('3');
+  await expect(page.getByText('Rp 2.460.000',{exact:true})).toBeVisible();
+});
+
+test('preset terms appear in preview and export for both manual categories',async({page},info)=>{
+  await open(page);
+  await page.getByRole('button',{name:'Sparepart',exact:true}).click();
+  await add(page,'Kapasitor simulasi',1,125000);
+  await expect(page.getByText('SYARAT & KETENTUAN PERGANTIAN SPAREPART & SERVICE ACLEAN',{exact:true})).toBeVisible();
+  await download(page,'PDF',`${info.project.name}-sparepart-preset.pdf`);
+  await download(page,'JPEG',`${info.project.name}-sparepart-preset.jpg`);
+  await page.screenshot({path:`${out}/${info.project.name}-sparepart-preset-screen.png`,fullPage:true});
+  await page.getByRole('button',{name:'Jasa Lain',exact:true}).click();
+  await page.getByRole('button',{name:'＋ Tambah Jasa Lain',exact:true}).click();
+  await page.getByLabel('Nama item 1',{exact:true}).fill('Ducting simulasi');
+  await page.getByLabel('Harga satuan (Rp)',{exact:true}).fill('100000');
+  await expect(page.getByText('SYARAT & KETENTUAN UMUM - KATEGORI JASA LAINNYA',{exact:true})).toBeVisible();
+  await download(page,'PDF',`${info.project.name}-jasa-lain-preset.pdf`);
+  await download(page,'JPEG',`${info.project.name}-jasa-lain-preset.jpg`);
+});
+
+test('each estimate category shows only its specific terms heading',async({page},info)=>{
+  await open(page);
+  for (const [button, heading, filename] of [
+    [null, 'Ketentuan & catatan pasang AC baru AClean', 'pasang-baru'],
+    ['Bongkar Pasang AC', 'Ketentuan & catatan bongkar pasang AClean', 'bongkar-pasang'],
+    ['Bongkar & Pasang Terpisah', 'Ketentuan & catatan bongkar & pasang terpisah AClean', 'bongkar-pasang-terpisah'],
+    ['Ganti Instalasi Pipa', 'Ketentuan & catatan ganti instalasi pipa AClean', 'ganti-pipa'],
+    ['Sparepart', 'SYARAT & KETENTUAN PERGANTIAN SPAREPART & SERVICE ACLEAN'],
+    ['Jasa Lain', 'SYARAT & KETENTUAN UMUM - KATEGORI JASA LAINNYA'],
+  ]) {
+    if (button) await page.getByRole('button',{name:button,exact:true}).click();
+    await expect(page.getByText('Ketentuan & catatan',{exact:true})).toHaveCount(0);
+    await expect(page.getByText(heading,{exact:true})).toBeVisible();
+    if (filename) await download(page,'PDF',`${info.project.name}-${filename}-ketentuan.pdf`);
+  }
 });
 
 test('large AC and concurrent freon options match public calculation',async({page})=>{

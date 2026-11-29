@@ -23,13 +23,7 @@ export const QUICK_ESTIMATE_PRICES = Object.freeze({
   vacuumFreonLarge: 1_150_000,
 });
 
-export const QUICK_ESTIMATE_TERMS = Object.freeze([
-  "Ini estimasi awal, bukan penawaran final. Harga pasti ditentukan setelah teknisi survei kondisi lokasi, termasuk jarak pipa, jalur kabel, dan tinggi bangunan.",
-  "Harga estimasi hanya jasa dan material instalasi; unit AC tidak termasuk.",
-  "Panjang pipa dan kabel mengikuti kebutuhan aktual di lokasi. Default pipa 4 meter per unit dan kabel otomatis 1 meter lebih panjang; keduanya dapat diubah atau ditiadakan bila instalasi existing dipakai kembali.",
-  "Penagihan material disesuaikan dengan pemakaian aktual. Pekerjaan tidak mencakup perapian tembok atau plafon dan pengecatan bekas pekerjaan.",
-  "Garansi pekerjaan instalasi: 30 hari. Jasa vacuum wajib pada pemasangan/bongkar-pasang untuk mengeluarkan udara dan uap air dari jalur pipa.",
-]);
+export { QUICK_ESTIMATE_TERMS } from "./quickEstimateTerms.js";
 
 export const PIPE_REPLACEMENT_ITEMS = Object.freeze([
   { id: "pipe1", label: "Pipa Hoda 1 PK", unit: "m", price: QUICK_ESTIMATE_PRICES.pipe1 },
@@ -48,6 +42,19 @@ export const PIPE_REPLACEMENT_ITEMS = Object.freeze([
 
 const amount = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value) || 0) : 0;
 const unitCount = value => Math.max(1, Math.trunc(amount(value)) || 1);
+const optionalUnitCount = value => Math.max(0, Math.trunc(amount(value)));
+
+export function mixedInstallGroupError(group) {
+  const remove = Number(group.removeQty);
+  const install = Number(group.installQty);
+  if (!Number.isSafeInteger(remove) || remove < 0 || !Number.isSafeInteger(install) || install < 0 ||
+      String(group.removeQty ?? "").trim() === "" || String(group.installQty ?? "").trim() === "") {
+    return "QTY bongkar dan pasang harus bilangan bulat 0 atau lebih.";
+  }
+  if (remove + install === 0) return "Isi minimal satu pekerjaan bongkar atau pasang.";
+  if (install > 0 && !["reinstall", "new"].includes(group.installKind)) return "Pilih jenis pekerjaan pasang.";
+  return "";
+}
 
 // Public calculator + get_website_pricing snapshot verified 2026-11-28.
 export function installTier(pk) {
@@ -62,35 +69,46 @@ export function installTier(pk) {
   };
 }
 
-export function calculateInstallEstimate({ groups, workType }) {
+export function calculateInstallEstimate({ groups, workType, manualItems = [] }) {
   const rows = [];
   const add = (label, qty, unit, price) => {
     const quantity = amount(qty);
     if (quantity > 0) rows.push({ label, qty: quantity, unit, unitPrice: price, total: quantity * price });
   };
 
-  (groups || []).forEach((group) => {
-    const qty = unitCount(group.qty);
-    const pkLabel = `${group.pk} PK`;
+  (groups || []).forEach((group, index) => {
+    const firstRow = rows.length;
+    const removeQty = workType === "mixed" ? optionalUnitCount(group.removeQty) : workType === "move" ? unitCount(group.qty) : 0;
+    const installQty = workType === "mixed" ? optionalUnitCount(group.installQty) : unitCount(group.qty);
+    const unitName = String(group.name || "").trim();
+    const pkLabel = `${group.pk} PK${unitName ? ` · ${unitName}` : ""}`;
     const tier = installTier(group.pk);
-    if (workType === "new") add(`Jasa Pasang AC Baru · ${pkLabel}`, qty, "unit", tier.labor);
-    else {
-      add(`Jasa Bongkar Unit AC · ${pkLabel}`, qty, "unit", tier.removal);
-      add(`Jasa Pasang Kembali (Indoor + Outdoor) · ${pkLabel}`, qty, "unit", QUICK_ESTIMATE_PRICES.reinstall);
-    }
+    const installKind = workType === "mixed" ? group.installKind : workType === "move" ? "reinstall" : "new";
+    add(`Jasa Bongkar Unit AC · ${pkLabel}`, removeQty, "unit", tier.removal);
+    if (installKind === "new") add(`Jasa Pasang AC Baru · ${pkLabel}`, installQty, "unit", tier.labor);
+    else if (installKind === "reinstall") add(`Jasa Pasang Kembali (Indoor + Outdoor) · ${pkLabel}`, installQty, "unit", QUICK_ESTIMATE_PRICES.reinstall);
     const pipeMeters = amount(group.pipeMeters);
     const cableMeters = amount(group.cableMeters);
     const pipeRate = tier.pipe;
-    if (group.usePipe && pipeMeters > 0) add(`Pipa AC · ${pkLabel}`, pipeMeters * qty, "m", pipeRate);
-    if (group.useCable && cableMeters > 0) add(`Kabel Listrik · ${pkLabel}`, cableMeters * qty, "m", tier.cable);
-    if (group.vacuum) add(`Jasa Vacum · ${pkLabel}`, qty, "unit", QUICK_ESTIMATE_PRICES.vacuum);
-    if (group.bracket) add(`Breket Outdoor + Dinabolt · ${pkLabel}`, qty, "set", QUICK_ESTIMATE_PRICES.bracket);
-    if (group.ductTape) add(`Duct Tape · ${pkLabel}`, qty, "pcs", QUICK_ESTIMATE_PRICES.ductTape);
-    if ((group.freon === "topup" || group.freonTopup)) add(`Penambahan Freon · ${pkLabel}`, qty, "unit", tier.freon);
-    if ((group.freon === "flush" || group.freonFlush)) add(`Kuras Vacum Freon · ${pkLabel}`, qty, "unit", tier.flush);
+    if (group.usePipe && pipeMeters > 0) add(`Pipa AC · ${pkLabel}`, pipeMeters * installQty, "m", pipeRate);
+    if (group.useCable && cableMeters > 0) add(`Kabel Listrik · ${pkLabel}`, cableMeters * installQty, "m", tier.cable);
+    if (group.vacuum) add(`Jasa Vacum · ${pkLabel}`, installQty, "unit", QUICK_ESTIMATE_PRICES.vacuum);
+    if (group.bracket) add(`Breket Outdoor + Dinabolt · ${pkLabel}`, installQty, "set", QUICK_ESTIMATE_PRICES.bracket);
+    if (group.ductTape) add(`Duct Tape · ${pkLabel}`, installQty, "pcs", QUICK_ESTIMATE_PRICES.ductTape);
+    if ((group.freon === "topup" || group.freonTopup)) add(`Penambahan Freon · ${pkLabel}`, installQty, "unit", tier.freon);
+    if ((group.freon === "flush" || group.freonFlush)) add(`Kuras Vacum Freon · ${pkLabel}`, installQty, "unit", tier.flush);
+    if (rows.length > firstRow) rows[firstRow] = {
+      ...rows[firstRow],
+      groupTitle: unitName || `Tipe AC #${index + 1}`,
+      groupDetail: `Tipe AC #${index + 1} · ${group.pk} PK`,
+      groupOrder: index,
+    };
   });
+  const manualRows = calculateManualEstimate(manualItems).rows;
+  if (manualRows.length) manualRows[0] = { ...manualRows[0], groupTitle: "Item Manual", groupDetail: "Material & jasa tambahan", groupOrder: (groups || []).length };
+  rows.push(...manualRows);
   const total = rows.reduce((sum, row) => sum + row.total, 0);
-  return { rows, total, units: (groups || []).reduce((sum, group) => sum + unitCount(group.qty), 0) };
+  return { rows, total, units: (groups || []).reduce((sum, group) => sum + (workType === "mixed" ? optionalUnitCount(group.installQty) : unitCount(group.qty)), 0) };
 }
 
 export function manualEstimateItemError(item) {
@@ -125,6 +143,9 @@ export function calculatePipeReplacementEstimate({ units, selected = {}, manualI
     largeTopup: { label: "Penambahan Freon · AC 2–2,5 PK", price: QUICK_ESTIMATE_PRICES.freonLarge },
     largeFlush: { label: "Kuras Vacum Freon · AC 2–2,5 PK", price: QUICK_ESTIMATE_PRICES.vacuumFreonLarge },
   };
-  for (const key of new Set(freon)) if (freonOptions[key]) rows.push({ label: freonOptions[key].label, qty: 1, unit: "unit", unitPrice: freonOptions[key].price, total: freonOptions[key].price });
+  for (const key of new Set(freon)) if (freonOptions[key]) {
+    const qty = unitCount(selected.freonQty?.[key]);
+    rows.push({ label: freonOptions[key].label, qty, unit: "unit", unitPrice: freonOptions[key].price, total: qty * freonOptions[key].price });
+  }
   return { rows, total: rows.reduce((sum, row) => sum + row.total, 0), units: unitCount(units) };
 }

@@ -3671,6 +3671,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
   const renderCustomers = () => (
     <CustomersView selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer} ordersData={ordersData}
       laporanReports={laporanReports} invoicesData={invoicesData} customersData={customersData} setCustomersData={setCustomersData}
+      userAccounts={userAccounts}
       searchCustomer={searchCustomer} setSearchCustomer={setSearchCustomer} customerPage={customerPage} setCustomerPage={setCustomerPage}
       searchCustExt={searchCustExt} searchCustLoading={searchCustLoading}
       customerTab={customerTab} setCustomerTab={setCustomerTab}

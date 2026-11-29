@@ -87,6 +87,7 @@ export default function TeknisiFormModal({
           await supabase.from("user_profiles").update(upd).eq("id", editTeknisi.id);
         }
         setTeknisiData(prev => prev.map(t => t.id === editTeknisi.id ? { ...t, ...upd } : t));
+        setUserAccounts(prev => prev.map(u => u.id === editTeknisi.id ? { ...u, ...upd } : u));
         addAgentLog("TEKNISI_UPDATED", "Data " + upd.name + " diupdate", "SUCCESS");
         showNotif("✅ " + upd.name + " berhasil diupdate");
       } else {
@@ -147,6 +148,7 @@ export default function TeknisiFormModal({
       await supabase.from("user_profiles").update({ active: activate, status: activate ? "active" : "standby" }).eq("id", editTeknisi.id);
     }
     setTeknisiData(prev => prev.map(t => t.id === editTeknisi.id ? { ...t, status: activate ? "active" : "standby", active: activate } : t));
+    setUserAccounts(prev => prev.map(u => u.id === editTeknisi.id ? { ...u, status: activate ? "active" : "standby", active: activate } : u));
     showNotif(editTeknisi.name + (activate ? " diaktifkan kembali ✅" : " dinonaktifkan (standby). Data tetap tersimpan."));
     onClose();
   };

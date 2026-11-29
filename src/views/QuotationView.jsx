@@ -344,7 +344,7 @@ export default function QuotationView({
         ].map(tab => <button key={tab.key} onClick={() => setQuotationTab(tab.key)} style={{ padding: "7px 14px", borderRadius: 8, border: "1px solid " + (quotationTab === tab.key ? cs.accent : cs.border), cursor: "pointer", fontSize: 12, fontWeight: quotationTab === tab.key ? 800 : 500, background: quotationTab === tab.key ? cs.accent + "22" : cs.card, color: quotationTab === tab.key ? cs.accent : cs.muted }}>{tab.label}</button>)}
       </div>
 
-      {canEdit && quotationTab === "estimate" ? <QuickEstimateView showNotif={showNotif} /> : <>
+      {canEdit && quotationTab === "estimate" ? <QuickEstimateView showNotif={showNotif} supabase={supabase} currentUser={currentUser} /> : <>
 
       {/* Conversion Rate Stats */}
       {canEdit && (quotationsData || []).length > 0 && (() => {
