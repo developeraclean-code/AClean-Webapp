@@ -2086,7 +2086,14 @@ FORMAT JSON SAJA: {"photo_quality":"ok|blur|too_dark|unreadable","tabung_count":
               console.log("[WA_IMG_STEP5] Vision response", { ok: classifyResult.ok, error: classifyResult.error || null });
               if (!classifyResult.ok) {
                 console.warn("[WA_IMG_VISION_ERR]", classifyResult.error);
-                try { Sentry.captureMessage(`Vision classify: ${classifyResult.error}`, "warning"); } catch (_) {}
+                // Unsupported/corrupt input is an expected terminal review case,
+                // not a provider outage. Keep the job for manual review without
+                // generating a Sentry warning for every non-image attachment.
+                if (classifyResult.retryable !== false) {
+                  try { Sentry.captureMessage("WA media AI classification failed", {
+                    level: "warning", tags: { component: "wa-media", error_code: "WA_VISION_RETRYABLE" },
+                  }); } catch (_) {}
+                }
                 if (stagedMedia?.job) {
                   await updatePaymentMediaJob({
                     supabaseUrl: SU, serviceKey: SK, id: stagedMedia.job.id,

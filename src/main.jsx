@@ -14,7 +14,7 @@ if ("serviceWorker" in navigator) {
 }
 
 // Initialize Sentry for error tracking
-if (import.meta.env.VITE_SENTRY_DSN) {
+if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({
     dsn: import.meta.env.VITE_SENTRY_DSN,
     environment: import.meta.env.VITE_SENTRY_ENVIRONMENT || import.meta.env.MODE,
@@ -75,15 +75,28 @@ const portalFallback = (
   </div>
 )
 
+const portalErrorFallback = (
+  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh", background: "#f0f4f8" }}>
+    <div style={{ textAlign: "center", fontFamily: "sans-serif", padding: 24 }}>
+      <div style={{ fontSize: 40, marginBottom: 12 }}>⚠️</div>
+      <div style={{ fontWeight: 700, color: "#dc2626" }}>Halaman gagal dimuat</div>
+      <div style={{ fontSize: 14, color: "#475569", marginTop: 8 }}>Coba muat ulang halaman ini.</div>
+      <button type="button" onClick={() => window.location.reload()} style={{ marginTop: 16, padding: "10px 16px", border: 0, borderRadius: 8, background: "#0369a1", color: "white", cursor: "pointer" }}>
+        Muat ulang
+      </button>
+    </div>
+  </div>
+)
+
 function Root() {
   const [emergencyActive, setEmergencyActive] = useState(() => Boolean(getEmergencyVaultMeta()?.active))
   const emergencyInitialAccess = useRef(null)
   if (window.location.pathname === '/field-emergency') {
-    return <Sentry.ErrorBoundary fallback={portalFallback}><Suspense fallback={portalFallback}><FieldEmergencyReportView /></Suspense></Sentry.ErrorBoundary>
+    return <Sentry.ErrorBoundary fallback={portalErrorFallback}><Suspense fallback={portalFallback}><FieldEmergencyReportView /></Suspense></Sentry.ErrorBoundary>
   }
   if (maintMatch) {
     return (
-      <Sentry.ErrorBoundary fallback={portalFallback}>
+      <Sentry.ErrorBoundary fallback={portalErrorFallback}>
         <Suspense fallback={portalFallback}>
           <MaintenancePortalView token={maintMatch[1]} />
         </Suspense>
@@ -92,7 +105,7 @@ function Root() {
   }
   if (projMatch) {
     return (
-      <Sentry.ErrorBoundary fallback={portalFallback}>
+        <Sentry.ErrorBoundary fallback={portalErrorFallback}>
         <Suspense fallback={portalFallback}>
           <ProjectPortalView token={projMatch[1]} />
         </Suspense>
@@ -101,15 +114,7 @@ function Root() {
   }
   if (pathMatch) {
     return (
-      <Sentry.ErrorBoundary fallback={
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh", background: "#f0f4f8" }}>
-          <div style={{ textAlign: "center", fontFamily: "sans-serif" }}>
-            <div style={{ fontSize: 40, marginBottom: 12 }}>⚠️</div>
-            <div style={{ fontWeight: 700, color: "#dc2626" }}>Ada kesalahan</div>
-            <div style={{ fontSize: 14, color: "#666", marginTop: 8 }}>Silakan refresh halaman</div>
-          </div>
-        </div>
-      }>
+      <Sentry.ErrorBoundary fallback={portalErrorFallback}>
         <Suspense fallback={
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh", background: "#f0f4f8" }}>
             <div style={{ textAlign: "center", fontFamily: "sans-serif" }}>

@@ -6,3 +6,8 @@ it('strips capabilities, business details, local variables and identity from tel
  const safe=JSON.stringify(sentryBeforeSend(event));expect(safe).not.toContain(secret);expect(safe).not.toContain(token);expect(safe).toContain('/status/[REDACTED]');expect(event.user.email).toBe(secret);
 });
 it('normalizes relative and external URLs without queries or credentials',()=>{expect(monitoringUrl('/api/health?token=test')).toBe('/api/health');expect(monitoringUrl('https://u:p@fixture.invalid/a#secret')).toBe('https://fixture.invalid/a');});
+it('keeps only the fixed media diagnostic code',()=>{
+ const safe=sentryBeforeSend({tags:{component:'wa-media',error_code:'WA_VISION_RETRYABLE',private_detail:'secret'}});
+ expect(safe.tags).toEqual({route:undefined,method:undefined,component:'wa-media',error_code:'WA_VISION_RETRYABLE'});
+ expect(sentryBeforeSend({tags:{error_code:'PRIVATE_CUSTOMER_VALUE'}}).tags.error_code).toBeUndefined();
+});

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ stage: vi.fn(), classify: vi.fn(), suggestion: vi.fn(), update: vi.fn(), register: vi.fn() }));
+const sentryCaptureMessage = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/node", async original => ({ ...await original(), captureMessage: sentryCaptureMessage }));
 vi.mock("../../../api/_auth.js", async original => ({ ...await original(), checkRateLimit: vi.fn(async () => true) }));
 vi.mock("../../../api/_ara-customer.js", () => ({ processAraCustomer: vi.fn() }));
 vi.mock("../../../api/_payment-media.js", async original => ({ ...await original(), stagePaymentMedia: mocks.stage,
@@ -12,6 +14,7 @@ let requests, captureResult, captureFailure, selectedProvider;
 const response = () => ({ status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, setHeader: vi.fn() });
 const body = { sender: "628000000002", type: "image", url: "https://api.fonnte.com/t/synthetic.jpg", timestamp: "1792197446" };
 beforeEach(() => {
+  sentryCaptureMessage.mockClear();
   clearWaProviderCache();
   vi.mocked(checkRateLimit).mockClear();
   vi.stubEnv("SUPABASE_URL", "https://db.invalid");vi.stubEnv("SUPABASE_SERVICE_KEY", "synthetic");vi.stubEnv("FONNTE_TOKEN", "");vi.stubEnv("FONNTE_WEBHOOK_SECRET", "");
@@ -67,7 +70,16 @@ it("stops invalid input without retry, while preserving the staged reference for
   expect(mocks.classify).toHaveBeenCalledWith(expect.objectContaining({audit:expect.objectContaining({stage:"webhook",mediaJobId:"job-1",attempt:1})}));
   expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({id:"job-1",patch:expect.objectContaining({status:"FAILED_PERMANENT",next_retry_at:null})}));
   expect(mocks.suggestion).not.toHaveBeenCalled();
+  expect(sentryCaptureMessage).not.toHaveBeenCalled();
   expect(requests.some(r=>/invoice_payments|apply_wa_payment|\/ai_usage/.test(r.path||""))).toBe(false);
+});
+it("alerts on retryable vision failure with a fixed non-sensitive code",async()=>{
+  mocks.classify.mockResolvedValue({ok:false,retryable:true,error:"synthetic provider timeout"});
+  expect((await run(body)).code).toBe(200);
+  expect(sentryCaptureMessage).toHaveBeenCalledWith("WA media AI classification failed",{
+    level:"warning",tags:{component:"wa-media",error_code:"WA_VISION_RETRYABLE"},
+  });
+  expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({patch:expect.objectContaining({status:"FAILED_RETRYABLE"})}));
 });
 it.each(["kerusakan_ac", "tidak_relevan", "dokumen"])("never searches invoices or creates a payment for %s, even with a transfer caption",async category=>{
   mocks.classify.mockResolvedValue({ok:true,classification:{category,amount:null}});

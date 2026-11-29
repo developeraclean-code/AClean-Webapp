@@ -22,7 +22,9 @@ export function sentryBeforeSend(event) {
     category:b.category,type:b.type,level:b.level,timestamp:b.timestamp,
     data:{method:b.data?.method,status_code:b.data?.status_code,url:monitoringUrl(b.data?.url),from:monitoringUrl(b.data?.from),to:monitoringUrl(b.data?.to)},
   }));
-  // Do not attach application-defined tags: route is normalized separately.
-  result.tags=result.tags?{route:monitoringUrl(result.tags.route),method:result.tags.method,component:result.tags.component}:undefined;
+  // Keep only fixed diagnostic codes. Arbitrary messages/tags may contain
+  // customer data or credentials and must not reach monitoring.
+  const code=result.tags?.error_code==='WA_VISION_RETRYABLE'?'WA_VISION_RETRYABLE':undefined;
+  result.tags=result.tags?{route:monitoringUrl(result.tags.route),method:result.tags.method,component:result.tags.component,...(code?{error_code:code}:{})}:undefined;
   return result;
 }
