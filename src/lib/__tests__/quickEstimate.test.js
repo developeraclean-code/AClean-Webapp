@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { calculateInstallEstimate, calculatePipeReplacementEstimate, calculateManualEstimate, manualEstimateItemError, mixedInstallGroupError } from '../quickEstimate.js';
+import { calculateInstallEstimate, calculatePipeReplacementEstimate, calculateManualEstimate, calculateCleaningEstimate, cleaningGroupError, manualEstimateItemError, mixedInstallGroupError } from '../quickEstimate.js';
 import { referenceInstall } from './fixtures/quickEstimateReference.js';
-import { QUICK_ESTIMATE_TERMS, QUICK_ESTIMATE_SPAREPART_TERMS, QUICK_ESTIMATE_OTHER_SERVICE_TERMS, estimateTermLines, estimateTermParts, quickEstimateTermsFor } from '../quickEstimateTerms.js';
+import { QUICK_ESTIMATE_TERMS, QUICK_ESTIMATE_SPAREPART_TERMS, QUICK_ESTIMATE_OTHER_SERVICE_TERMS, QUICK_ESTIMATE_CLEANING_TERMS, estimateTermLines, estimateTermParts, quickEstimateTermsFor } from '../quickEstimateTerms.js';
 describe('Quick estimate, verified public pricing 2026-11-28',()=>{
   it('matches original calculator across 2304 installation combinations',()=>{
     let count=0;
@@ -21,6 +21,29 @@ describe('Quick estimate, verified public pricing 2026-11-28',()=>{
     expect(estimate.total).toBe(1845000);
     expect(estimate.units).toBe(1);
     expect(calculateInstallEstimate({groups:[{...group,installQty:0}],workType:'mixed'})).toMatchObject({total:450000,units:0});
+  });
+  it('calculates company cleaning per AC group and adds manual items only once',()=>{
+    const groups=[
+      {name:'Lantai 2',acType:'AC Split 0.5–1 PK',service:'standard',qty:8,unitPrice:125000},
+      {name:'Ruang Meeting',acType:'AC Cassette 2–2.5 PK',service:'deep',qty:2,unitPrice:350000},
+    ];
+    const manualItems=[{label:' Transport dan parkir ',qty:1,unit:'paket',unitPrice:150000}];
+    const estimate=calculateCleaningEstimate({groups,manualItems});
+    expect(estimate).toMatchObject({total:1850000,units:10});
+    expect(estimate.rows[0]).toMatchObject({qty:8,unitPrice:125000,total:1000000,groupTitle:'Lantai 2'});
+    expect(estimate.rows[1]).toMatchObject({qty:2,total:700000,groupTitle:'Ruang Meeting'});
+    expect(estimate.rows[2]).toMatchObject({label:'Transport dan parkir',qty:1,total:150000,groupTitle:'Item Manual'});
+    expect(calculateCleaningEstimate({groups:[{...groups[0],qty:16}],manualItems}).total).toBe(2150000);
+    expect(QUICK_ESTIMATE_CLEANING_TERMS).toContain('SERVICE CLEANING AC PERUSAHAAN');
+  });
+  it('rejects incomplete cleaning groups before export',()=>{
+    const group={name:'',acType:'AC Split 0.5–1 PK',service:'standard',qty:1,unitPrice:''};
+    expect(cleaningGroupError(group)).toBeTruthy();
+    expect(cleaningGroupError({...group,unitPrice:125000,qty:0})).toBeTruthy();
+    expect(cleaningGroupError({...group,unitPrice:125000,qty:1.5})).toBeTruthy();
+    expect(cleaningGroupError({...group,unitPrice:-1})).toBeTruthy();
+    expect(cleaningGroupError({...group,unitPrice:125000})).toBe('');
+    expect(calculateCleaningEstimate({groups:[group]})).toEqual({rows:[],total:0,units:0});
   });
   it('adds manual installation items once, independent of AC unit count and work type',()=>{
     const group={pk:'1',qty:3,removeQty:3,installQty:1,installKind:'reinstall',pipeMeters:4,cableMeters:5,usePipe:true,useCable:true,vacuum:true,bracket:true,ductTape:true};

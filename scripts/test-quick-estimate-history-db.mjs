@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const db = new PGlite();
 const migration = await readFile(new URL('../migrations/251_quick_estimate_history.sql', import.meta.url), 'utf8');
+const cleaningMigration = await readFile(new URL('../migrations/252_quick_estimate_cleaning_category.sql', import.meta.url), 'utf8');
 const uid = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const offerId = n => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -25,6 +26,7 @@ try {
       ('${uid(3)}','Finance',true),('${uid(4)}','Admin',false);
   `);
   await db.exec(migration);
+  await db.exec(cleaningMigration);
 
   const actAs = async n => db.exec(`RESET ROLE; SELECT set_config('request.jwt.claim.sub', '${n ? uid(n) : ''}', false); SET ROLE authenticated;`);
   const reset = async () => db.exec('RESET ROLE;');
@@ -40,6 +42,11 @@ try {
   assert.ok(!rows.some(row => row.id === offerId(1)), 'the oldest offer should be trimmed');
   await insert(7, 1, 'pipe');
   assert.equal((await db.query("SELECT count(*)::int AS count FROM public.quick_estimate_history WHERE category='pipe'")).rows[0].count, 1);
+  await insert(12, 1, 'otherService');
+  for (let id = 13; id <= 18; id++) await insert(id, 1, 'cleaning');
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM public.quick_estimate_history WHERE category='cleaning'")).rows[0].count, 5);
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM public.quick_estimate_history WHERE category='otherService'")).rows[0].count, 1);
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM public.quick_estimate_history WHERE category='install'")).rows[0].count, 5);
   await db.query('UPDATE public.quick_estimate_history SET customer_name=$1 WHERE id=$2', ['Revisi', offerId(6)]);
   assert.equal((await db.query('SELECT customer_name FROM public.quick_estimate_history WHERE id=$1', [offerId(6)])).rows[0].customer_name, 'Revisi');
   assert.equal((await db.query('SELECT revision FROM public.quick_estimate_history WHERE id=$1', [offerId(6)])).rows[0].revision, 2);
@@ -66,7 +73,7 @@ try {
   await assert.rejects(db.query('SELECT * FROM public.quick_estimate_history'), /permission denied/);
   await reset();
 
-  console.log('PASS: five-per-category retention, revision, Owner/Admin ownership, inactive/Finance/anon denial.');
+  console.log('PASS: five-per-category retention including separate cleaning history, revision, Owner/Admin ownership, inactive/Finance/anon denial.');
 } finally {
   await db.close();
 }

@@ -40,6 +40,17 @@ export const PIPE_REPLACEMENT_ITEMS = Object.freeze([
   { id: "pipeInsulation", label: "Insulasi Paralon", unit: "m", price: QUICK_ESTIMATE_PRICES.pipeInsulation },
 ]);
 
+// Cleaning prices are negotiated per company and entered on each offer.
+export const CLEANING_AC_TYPES = Object.freeze([
+  "AC Split 0.5–1 PK", "AC Split 1.5–2.5 PK", "AC Cassette 2–2.5 PK",
+  "AC Cassette 3–6 PK", "AC Floor Standing", "AC Split Duct", "AC Lainnya",
+]);
+
+export const CLEANING_SERVICES = Object.freeze([
+  { id: "standard", label: "Cleaning AC" },
+  { id: "deep", label: "Deep Cleaning / Service Besar AC" },
+]);
+
 const amount = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value) || 0) : 0;
 const unitCount = value => Math.max(1, Math.trunc(amount(value)) || 1);
 const optionalUnitCount = value => Math.max(0, Math.trunc(amount(value)));
@@ -127,6 +138,35 @@ export function calculateManualEstimate(items = []) {
     return { label: item.label.trim(), qty, unit: item.unit.trim(), unitPrice, total: qty * unitPrice };
   });
   return { rows, total: rows.reduce((sum, row) => sum + row.total, 0) };
+}
+
+export function cleaningGroupError(group) {
+  if (!CLEANING_AC_TYPES.includes(group.acType)) return "Pilih tipe AC.";
+  if (!CLEANING_SERVICES.some(service => service.id === group.service)) return "Pilih jenis cleaning.";
+  if (String(group.qty ?? "").trim() === "" || !Number.isSafeInteger(Number(group.qty)) || Number(group.qty) < 1) return "Jumlah unit harus bilangan bulat lebih dari 0.";
+  if (String(group.unitPrice ?? "").trim() === "" || !Number.isSafeInteger(Number(group.unitPrice)) || Number(group.unitPrice) < 0) return "Isi harga per unit dalam rupiah (0 atau lebih).";
+  if (!Number.isSafeInteger(Number(group.qty) * Number(group.unitPrice))) return "Subtotal terlalu besar.";
+  return "";
+}
+
+export function calculateCleaningEstimate({ groups = [], manualItems = [] }) {
+  const rows = groups.flatMap((group, index) => {
+    if (cleaningGroupError(group)) return [];
+    const qty = Number(group.qty);
+    const unitPrice = Number(group.unitPrice);
+    const location = String(group.name || "").trim();
+    const service = CLEANING_SERVICES.find(item => item.id === group.service);
+    return [{
+      label: `${service.label} · ${group.acType}${location ? ` · ${location}` : ""}`,
+      qty, unit: "unit", unitPrice, total: qty * unitPrice,
+      groupTitle: location || `Kelompok AC #${index + 1}`,
+      groupDetail: `${group.acType} · ${qty} unit`, groupOrder: index,
+    }];
+  });
+  const extraRows = calculateManualEstimate(manualItems).rows;
+  if (extraRows.length) extraRows[0] = { ...extraRows[0], groupTitle: "Item Manual", groupDetail: "Material & jasa tambahan", groupOrder: groups.length };
+  rows.push(...extraRows);
+  return { rows, total: rows.reduce((sum, row) => sum + row.total, 0), units: groups.reduce((sum, group) => sum + (cleaningGroupError(group) ? 0 : Number(group.qty)), 0) };
 }
 
 export function calculatePipeReplacementEstimate({ units, selected = {}, manualItems = [] }) {

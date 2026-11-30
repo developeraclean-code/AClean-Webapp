@@ -1,5 +1,12 @@
 # Estimasi Cepat — verifikasi lokal 28 November 2026
 
+## Service Cleaning Perusahaan di Jasa Lain — 30 November 2026
+
+- Pilihan baru di dalam Jasa Lain merinci penawaran Cleaning per kelompok AC: area, tipe unit, jenis cleaning, jumlah unit, dan harga per unit yang dapat diisi. Tarif tidak dipatok karena harga Cleaning aplikasi utama berasal dari price list database. Item Manual ditambahkan sekali sesuai jumlah dan harga satuannya, tanpa ikut dikalikan jumlah AC.
+- Pratinjau, PDF, dan JPEG memakai judul Cleaning Perusahaan serta kepala kelompok biru lembut. Ketentuan memakai teks umum Jasa Lain yang sudah ada dengan judul khusus Cleaning; isinya tetap dapat diedit. Form yang belum lengkap tidak dapat diekspor.
+- Migrasi `252_quick_estimate_cleaning_category.sql` menambah kategori `cleaning` ke batasan tabel riwayat yang sudah ada. Riwayat Cleaning terpisah dari Jasa Lain Umum dan tetap dibatasi lima penawaran per akun. Migrasi ini belum diterapkan ke database mana pun dalam pekerjaan ini; fitur lintas perangkat membutuhkan penerapan migrasi sebelum aplikasi versi baru dipakai.
+- Uji lokal: 17 tes kalkulasi/validasi, retensi kategori serta isolasi peran pada PGlite, dan seluruh 19 tes browser Estimasi Cepat (termasuk ekspor dan buka ulang riwayat Cleaning) lulus. Lint, typecheck, build, dan pemeriksaan migrasi lulus. JPEG Cleaning ditinjau visual. Tidak ada deploy atau perubahan database produksi dalam pekerjaan ini.
+
 ## Tombol simpan penawaran — 29 November 2026
 
 - Panel Riwayat kini menampilkan **Simpan penawaran** saat membuat draft baru dan **Simpan revisi** ketika suatu entri aktif. Tombol menyelesaikan simpan yang masih menunggu jeda otomatis, lalu menampilkan **Tersimpan dalam riwayat** hanya setelah database mengonfirmasi. Simpan otomatis tetap aktif.

@@ -52,6 +52,11 @@ export const QUICK_ESTIMATE_OTHER_SERVICE_TERMS = `SYARAT & KETENTUAN UMUM - KAT
 5. **Batasan Tanggung Jawab:** Penyedia jasa tidak bertanggung jawab atas kerugian tidak langsung, kerugian operasional, kehilangan data/keuntungan, maupun kerusakan akibat kelalaian penggunaan, kondisi aset lama milik pelanggan, atau pihak ketiga setelah pekerjaan selesai.
 6. **Force Majeure:** Jadwal dan pelaksanaan pekerjaan dapat disesuaikan apabila terjadi keadaan di luar kendali wajar (bencana alam, gangguan jaringan/listrik luas, kebijakan pemerintah, atau kondisi darurat lainnya).`;
 
+export const QUICK_ESTIMATE_CLEANING_TERMS = QUICK_ESTIMATE_OTHER_SERVICE_TERMS.replace(
+  "SYARAT & KETENTUAN UMUM - KATEGORI JASA LAINNYA",
+  "SYARAT & KETENTUAN SERVICE CLEANING AC PERUSAHAAN",
+);
+
 export function estimateTermLines(value) {
   return (Array.isArray(value) ? value : String(value || "").split(/\r?\n/))
     .map(line => String(line).trim()).filter(Boolean);

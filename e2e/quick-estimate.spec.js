@@ -340,6 +340,44 @@ test('jasa lain ducting uses manual pricing, own terms, exports and reset',async
   await expect(page.getByLabel('Ketentuan & catatan (opsional)')).toHaveValue(/SYARAT & KETENTUAN UMUM - KATEGORI JASA LAINNYA/);
 });
 
+test('company cleaning estimate supports AC groups, manual items, exports and its own history',async({page},info)=>{
+  await page.goto('/preview/quick-estimate/?history=1');
+  await open(page);
+  await page.getByRole('button',{name:'Jasa Lain',exact:true}).click();
+  await page.getByRole('button',{name:'Service Cleaning Perusahaan',exact:true}).click();
+  await page.getByLabel('Nama perusahaan / customer').fill('PT Contoh Bersih');
+  await expect(page.getByRole('button',{name:'⬇ Unduh PDF',exact:true})).toBeDisabled();
+  await page.getByLabel('Nama area cleaning #1').fill('Lantai 2');
+  await page.getByLabel('Jumlah unit cleaning #1').fill('8');
+  await page.getByLabel('Harga per unit cleaning #1').fill('125000');
+  await page.getByRole('button',{name:'＋ Tambah Kelompok AC'}).click();
+  await page.getByLabel('Nama area cleaning #2').fill('Ruang Meeting');
+  await page.getByLabel('Tipe AC cleaning #2').selectOption('AC Cassette 2–2.5 PK');
+  await page.getByLabel('Jenis cleaning #2').selectOption('deep');
+  await page.getByLabel('Jumlah unit cleaning #2').fill('2');
+  await page.getByLabel('Harga per unit cleaning #2').fill('350000');
+  await page.getByRole('button',{name:'＋ Tambah Item Manual'}).click();
+  await page.getByLabel('Nama item 1').fill('Transport dan parkir');
+  await page.getByLabel('Satuan',{exact:true}).fill('paket');
+  await page.getByLabel('Harga satuan (Rp)').fill('150000');
+  await expect(page.getByText('Rp 1.850.000',{exact:true})).toBeVisible();
+  await expect(page.locator('[data-estimate-group-heading]')).toHaveCount(3);
+  await expect(page.getByText('SYARAT & KETENTUAN SERVICE CLEANING AC PERUSAHAAN',{exact:true})).toBeVisible();
+  await download(page,'PDF',`${info.project.name}-cleaning-perusahaan.pdf`);
+  await download(page,'JPEG',`${info.project.name}-cleaning-perusahaan.jpg`);
+  const history=page.getByRole('region',{name:'Riwayat Estimasi Cepat'});
+  await expect(history.getByText('Tersimpan otomatis',{exact:true})).toBeVisible();
+  await page.reload();
+  await open(page);
+  await page.getByRole('button',{name:'Jasa Lain',exact:true}).click();
+  await page.getByRole('button',{name:'Service Cleaning Perusahaan',exact:true}).click();
+  await history.getByRole('button',{name:'Buka & edit'}).click();
+  await expect(page.getByLabel('Harga per unit cleaning #2')).toHaveValue('350000');
+  await expect(page.getByText('Rp 1.850.000',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Jasa Lain (Umum)',exact:true}).click();
+  await expect(history.getByRole('button',{name:'Buka & edit'})).toHaveCount(0);
+});
+
 test('pipe Freon QTY changes subtotal and survives a mode switch',async({page})=>{
   await open(page);
   await page.getByRole('button',{name:'Ganti Instalasi Pipa',exact:true}).click();
