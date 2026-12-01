@@ -62,6 +62,7 @@ import {
   insertKasbonRequest, updateKasbonRequest,
   fetchAcUnitsByCustomer, insertAcUnit, updateAcUnit,
   confirmScheduleNoteTeam,
+  withdrawScheduleNoteTeam,
 } from "./data/writes.js";
 // Registry unit AC permanen hanya berlaku maju (order >= tanggal ini). Historis dibiarkan.
 const AC_REGISTRY_CUTOFF = "2026-06-25";
@@ -3496,7 +3497,8 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     );
     if (error) throw new Error(error.message || "Konfirmasi Planning Order gagal");
     const orders = Array.isArray(data?.orders) ? data.orders : [];
-    if (!data?.note || orders.length !== entries.length) {
+    if (!data?.note || orders.length !== entries.length || orders.some(order => !["PENDING", "CONFIRMED"].includes(order.status))
+      || (!data.already_confirmed && orders.some(order => order.status !== "PENDING"))) {
       throw new Error("Hasil konfirmasi belum lengkap. Muat ulang catatan sebelum mencoba lagi.");
     }
     setOrdersData(previous => {
@@ -3511,6 +3513,20 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     invalidateCache("orders");
     addAgentLog("SCHEDULE_NOTE_CONFIRMED", `${orders.length} Planning Order dibuat dari ${groupId}`, "SUCCESS");
     return { note: data.note, orders, alreadyConfirmed: Boolean(data.already_confirmed) };
+  };
+
+  const withdrawScheduleNoteTeamOrders = async (_date, groupId, expectedVersion) => {
+    const { data, error } = await withdrawScheduleNoteTeam(supabase, groupId, expectedVersion);
+    if (error) throw new Error(error.message || "Pencabutan tim gagal");
+    if (!data?.note || data.note.planning_order_ids?.length || !Array.isArray(data.orders)
+      || data.orders.some(order => order.status !== "CANCELLED")) {
+      throw new Error("Hasil pencabutan belum lengkap. Muat ulang catatan dan Planning Order.");
+    }
+    const cancelled = new Map(data.orders.map(order => [order.id, order]));
+    if (cancelled.size) setOrdersData(previous => previous.map(order => cancelled.get(order.id) || order));
+    invalidateCache("orders");
+    addAgentLog("SCHEDULE_NOTE_WITHDRAWN", `${cancelled.size} Planning Order dicabut dari ${groupId}`, "SUCCESS");
+    return { note: data.note, orders: data.orders, alreadyWithdrawn: Boolean(data.already_withdrawn) };
   };
 
   // ── Connect ARA Brain dari Supabase ──
@@ -4291,7 +4307,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
       case "dashboard": return renderDashboard();
       case "finance": return <FinanceView currentUser={currentUser} ordersData={ordersData} invoicesData={invoicesData} expensesData={expensesData} supabase={supabase} teknisiData={teknisiData} showNotif={showNotif} showConfirm={showConfirm} openWA={openWA} TODAY={TODAY} />;
       case "wa-inbox": return renderOrderInbox();
-      case "schedule-notes": return <ScheduleNotesView currentUser={currentUser} TODAY={TODAY} ordersData={ordersData} teknisiData={teknisiData} incomingNote={incomingScheduleNote} onIncomingConsumed={() => setIncomingScheduleNote(null)} onConfirmTeam={confirmScheduleNoteTeamOrders} onOpenPlanning={() => setActiveMenu("wa-inbox")} showNotif={showNotif} supabase={supabase} />;
+      case "schedule-notes": return <ScheduleNotesView currentUser={currentUser} TODAY={TODAY} ordersData={ordersData} teknisiData={teknisiData} incomingNote={incomingScheduleNote} onIncomingConsumed={() => setIncomingScheduleNote(null)} onConfirmTeam={confirmScheduleNoteTeamOrders} onWithdrawTeam={withdrawScheduleNoteTeamOrders} approvalMode onOpenPlanning={() => setActiveMenu("wa-inbox")} showNotif={showNotif} supabase={supabase} />;
       case "orders": return renderOrders();
       case "schedule": return renderSchedule();
       case "invoice": return renderInvoice();

@@ -22,12 +22,12 @@ menjadi cadangan saat backend tidak tersedia. Tombol **Catat jadwal** pada panel
 WhatsApp membawa permintaan ke buku tersebut tanpa membuat order atau mengirim
 pesan.
 
-Setelah satu tim ditinjau, **Konfirmasi ke Planning Order** memakai RPC
-`confirm_schedule_note_team` untuk membuat semua job tim dalam satu transaksi,
-tanpa dispatch WhatsApp. Nama, nomor, alamat, jam, layanan, unit, tim, dan
-teknisi wajib diperiksa. Tim yang telah dikonfirmasi terkunci; perubahan jadwal
-lanjutan dilakukan dari Planning Order. Pengulangan konfirmasi mengambil ID job
-yang sudah tercatat agar tidak membuat order ganda.
+Setelah satu tim ditinjau, **Konfirmasi & ON** memakai RPC
+`confirm_schedule_note_team_pending` untuk membuat semua job tim berstatus
+PENDING dalam satu transaksi, tanpa dispatch WhatsApp. Nama, nomor, alamat,
+jam, layanan, unit, tim, dan teknisi wajib diperiksa. Tim ON terkunci;
+perubahan jadwal lanjutan dilakukan dari Planning Order. Pengulangan konfirmasi
+mengambil ID job yang sudah tercatat agar tidak membuat order ganda.
 Pilihan tim dibaca dari `team_presets`, termasuk tim yang belum memiliki order,
 serta slot historis yang masih muncul pada order yang dimuat.
 
@@ -60,18 +60,22 @@ Kode menu/sinkronisasi masuk GitHub `main` pada `ca278461d8783c8dc84b5b7369f126c
 Pada 1 Desember, `/api/health` produksi melaporkan build `ca27846`; tampilan
 akun Owner/Admin yang sudah login belum diaudit ulang secara independen.
 
-Iterasi lokal berikutnya menambah tombol **Pratinjau tim** di samping sakelar
-ON/OFF per tim. Koreksi di popup langsung muncul di bagian **Hasil pratinjau**
-pada kartu tim dan bertahan setelah reload lokal; catatan bebas asli tetap utuh.
-Jika catatan bebas untuk job yang sama diubah, pratinjau dihitung ulang dari
-teks itu. Koreksi popup saat ini hanya tersimpan di browser sampai order dibuat.
+Iterasi lokal 1 Desember menambah tombol **Pratinjau tim** di samping sakelar
+ON/OFF per tim. Koreksi di popup langsung muncul di **Hasil pratinjau** kartu;
+setelah autosave berhasil, koreksi disimpan di `review_rows` dan dapat dibaca
+Owner/Admin lain. Catatan bebas asli tetap utuh. Jika catatan bebas untuk job
+yang sama diubah, pratinjau dihitung ulang dari teks baru. Perubahan bersamaan
+antar-admin meminta pilihan versi, bukan menimpa diam-diam.
 
-Dalam **preview simulasi**, tim baru OFF; klik ON membuka pratinjau, dan ON
-baru menyala setelah konfirmasi membuat order PENDING. Klik OFF membuka
-konfirmasi pencabutan; hanya order PENDING tanpa aktivitas, pengiriman, atau
-invoice yang dapat dibatalkan dari Planning Order aktif. Order yang sudah
-diproses harus ditangani melalui Planning Order. Pembatalan simulasi mempertahankan
-riwayat, bukan menghapus order. Konfirmasi setiap tim berdiri sendiri.
+Tim baru OFF; klik ON membuka pratinjau, lalu ON baru menyala setelah
+konfirmasi membuat order PENDING. Klik OFF meminta konfirmasi pencabutan;
+RPC `withdraw_schedule_note_team` membatalkan secara atomik hanya jika semua
+order tim masih PENDING, belum berubah sejak konfirmasi, serta tanpa pengiriman,
+laporan, invoice, proyek, atau order turunan. Catatan tetap ada dan dapat
+diperbaiki lalu dikonfirmasi ulang dengan ID order baru. Order yang sudah
+diproses ditangani melalui Planning Order.
+Konfirmasi setiap tim berdiri sendiri. Order CONFIRMED historis tidak diubah
+oleh migrasi ini dan tidak dapat di-OFF dari Papan Catatan.
 Pratinjau membaca Planning Order pada tanggal
 tersebut saat pratinjau dibuka dan tepat sebelum konfirmasi. Kecocokan nomor WA,
 tanggal, jam, layanan, dan unit menahan konfirmasi; order lain pada nomor WA dan
@@ -79,11 +83,11 @@ tanggal yang sama meminta tinjauan dan centang manual. Jika pembacaan gagal atau
 melebihi 1.000 order pada satu tanggal, konfirmasi ditahan. Pemeriksaan ini
 mengurangi duplikasi dari antarmuka, tetapi belum menjadi batasan unik database
 lintas semua jalur pembuatan order. Preview aman dengan data simulasi berada di
-`/preview/schedule-notes/index.html`. Integrasi OFF ke database nyata **belum**
-dibuat: RPC konfirmasi saat ini membuat order berstatus CONFIRMED dan mengunci
-catatan tim, sehingga dibutuhkan migrasi dan audit dependensi sebelum perilaku
-OFF dapat dirilis. Iterasi ini masih lokal; belum didorong atau diterapkan ke
-produksi.
+`/preview/schedule-notes/index.html`. Migrasi forward-only
+`254_schedule_note_shared_review_and_withdrawal.sql` dan kode aplikasi ini
+masih **lokal**; belum diterapkan ke database, didorong ke GitHub, atau
+dideploy. Uji PGlite dan preview lokal menguji alur, tetapi perlu verifikasi
+skema serta peran nyata di lingkungan nonproduksi sebelum klaim siap produksi.
 
 ## Lima peningkatan operasional
 

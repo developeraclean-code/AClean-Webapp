@@ -146,11 +146,17 @@ export const createOrderWorkflowAtomic = (supabase, order, autoDispatch, userNam
   });
 
 export const confirmScheduleNoteTeam = (supabase, noteId, expectedVersion, orders, userName) =>
-  supabase.rpc("confirm_schedule_note_team", {
+  supabase.rpc("confirm_schedule_note_team_pending", {
     p_note_id: noteId,
     p_expected_version: expectedVersion,
     p_orders: orders,
     p_actor_name: userName || null,
+  });
+
+export const withdrawScheduleNoteTeam = (supabase, noteId, expectedVersion) =>
+  supabase.rpc("withdraw_schedule_note_team", {
+    p_note_id: noteId,
+    p_expected_version: expectedVersion,
   });
 
 export const deleteServiceReport = async (supabase, id, userName) => {

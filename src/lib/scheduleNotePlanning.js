@@ -3,6 +3,7 @@ import { estimatedEnd } from "./teamPlanning.js";
 
 const SERVICES = new Set(["Cleaning", "Repair", "Install", "Complain", "Maintenance"]);
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const REVIEW_FIELDS = ["time", "time_end", "customer", "phone", "address", "service", "units", "team_slot", "teknisi", "helper", "serviceReviewRequired", "unitsReviewRequired"];
 
 function textHash(value) {
   let hash = 2166136261;
@@ -92,6 +93,29 @@ export function scheduleNoteDraftForGroup(entry, group, prior = {}, presets = []
     team_slot: teamSlot,
     teknisi: prior.teknisi ?? selectedPreset?.teknisi?.trim() ?? "",
   };
+}
+
+export function scheduleNoteReviewRows(group, date, syncRows = {}) {
+  return Object.fromEntries(parseScheduleNoteGroup(group, date).flatMap(entry => {
+    const prior = syncRows[entry.id] || {};
+    const patch = Object.fromEntries(REVIEW_FIELDS.filter(field => Object.hasOwn(prior, field)).map(field => [field, prior[field]]));
+    return Object.keys(patch).length ? [[entry.id, patch]] : [];
+  }));
+}
+
+export function replaceScheduleNoteReviewRows(syncRows = {}, oldRows = {}, nextRows = {}) {
+  const result = { ...syncRows };
+  for (const id of Object.keys(oldRows || {})) delete result[id];
+  return { ...result, ...(nextRows || {}) };
+}
+
+export function sameScheduleNoteReviews(left = {}, right = {}) {
+  const canonical = value => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+    return value;
+  };
+  return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }
 
 export function scheduleNoteJobErrors(job) {

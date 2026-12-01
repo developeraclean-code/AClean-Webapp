@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const migration = await readFile(new URL('../migrations/250_shared_weekly_schedule_notes.sql', import.meta.url), 'utf8');
 const planningMigration = await readFile(new URL('../migrations/253_schedule_note_planning_confirmation.sql', import.meta.url), 'utf8');
+const reviewMigration = await readFile(new URL('../migrations/254_schedule_note_shared_review_and_withdrawal.sql', import.meta.url), 'utf8');
 const db = new PGlite();
 const uid = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 
@@ -33,9 +34,14 @@ try {
       id text PRIMARY KEY, customer text, phone text, address text, area text,
       service text, type text, units integer, teknisi text, helper text,
       date date, time time, time_end time, status text, team_slot text,
-      notes text, source text, dispatch boolean NOT NULL DEFAULT false
+      notes text, source text, dispatch boolean NOT NULL DEFAULT false,
+      dispatch_at timestamptz, invoice_id text, project_id uuid, parent_job_id text,
+      last_changed_by text
     );
     GRANT SELECT ON public.orders TO authenticated;
+    CREATE TABLE public.service_reports(job_id text);
+    CREATE TABLE public.invoices(job_id text);
+    CREATE TABLE public.technician_schedule(order_id text, status text);
     CREATE FUNCTION public.create_order_workflow_atomic(jsonb, boolean, text, text)
     RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
     DECLARE saved public.orders%ROWTYPE;
@@ -50,6 +56,8 @@ try {
   `);
   await db.exec(planningMigration);
   await db.exec(planningMigration); // Production already has these columns; reapplying must be safe.
+  await db.exec(reviewMigration);
+  await db.exec(reviewMigration);
 
   const actAs = async id => db.exec(`RESET ROLE; SELECT set_config('request.jwt.claim.sub', '${id || ''}', false); SET ROLE authenticated;`);
   const reset = async () => db.exec('RESET ROLE;');
@@ -145,14 +153,76 @@ try {
   await reset();
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.orders')).rows[0].n, beforeInvalidBatch, 'failed batches leave no partial orders');
 
+  const sharedId = '2026-11-26-team-2';
+  await save({ id: sharedId, date: '2026-11-26', text: 'Jam 9: Pelanggan QA / Cleaning 1 unit / Alamat QA blok A' });
+  await actAs(uid(1));
+  const reviewed = await db.query('SELECT public.save_schedule_note_review_rows($1,$2,$3) AS result', [
+    sharedId, 1, { [`${sharedId}-0-sample`]: { customer: 'Pelanggan hasil koreksi', units: 1 } },
+  ]);
+  assert.equal(reviewed.rows[0].result.row.version, 2);
+  await reset();
+  await actAs(uid(3));
+  const sharedRead = await db.query('SELECT review_rows, version FROM public.schedule_note_blocks WHERE id=$1', [sharedId]);
+  assert.equal(sharedRead.rows[0].review_rows[`${sharedId}-0-sample`].customer, 'Pelanggan hasil koreksi', 'second admin sees saved corrections');
+  await assert.rejects(db.query('SELECT public.save_schedule_note_review_rows($1,$2,$3)', [sharedId, 1, {}]), /berubah oleh admin lain/);
+  await reset();
+  await actAs(uid(4));
+  await assert.rejects(db.query('SELECT public.save_schedule_note_review_rows($1,$2,$3)', [sharedId, 2, {}]), /Hanya Owner\/Admin/);
+  await reset();
+
+  const pendingJob = (id, time) => ({ ...job(id, time), date: '2026-11-26' });
+  await actAs(uid(1));
+  const pendingConfirmation = await db.query('SELECT public.confirm_schedule_note_team_pending($1,$2,$3,$4) AS result', [
+    sharedId, 2, [pendingJob('JOB-SN-PENDING-1', '09:00'), pendingJob('JOB-SN-PENDING-2', '11:00')], 'Owner Fixture',
+  ]);
+  assert.deepEqual(pendingConfirmation.rows[0].result.orders.map(order => order.status), ['PENDING', 'PENDING']);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM public.orders WHERE source='schedule_note' AND status='PENDING'")).rows[0].n, 2);
+  await reset();
+
+  await db.exec("UPDATE public.orders SET status='CONFIRMED' WHERE id='JOB-SN-PENDING-2'");
+  await actAs(uid(1));
+  await assert.rejects(db.query('SELECT public.withdraw_schedule_note_team($1,$2)', [sharedId, 3]), /sudah diproses/);
+  await reset();
+  assert.equal((await db.query("SELECT status FROM public.orders WHERE id='JOB-SN-PENDING-1'")).rows[0].status, 'PENDING', 'failed OFF must not partially cancel');
+  await db.exec("UPDATE public.orders SET status='PENDING' WHERE id='JOB-SN-PENDING-2'");
+  await db.exec("UPDATE public.orders SET time='10:00' WHERE id='JOB-SN-PENDING-2'");
+  await actAs(uid(1));
+  await assert.rejects(db.query('SELECT public.withdraw_schedule_note_team($1,$2)', [sharedId, 3]), /sudah diproses/,
+    'OFF must reject a Planning Order that was edited while still PENDING');
+  await reset();
+  await db.exec("UPDATE public.orders SET time='11:00' WHERE id='JOB-SN-PENDING-2'");
+  await db.exec("INSERT INTO public.invoices(job_id) VALUES('JOB-SN-PENDING-2')");
+  await actAs(uid(1));
+  await assert.rejects(db.query('SELECT public.withdraw_schedule_note_team($1,$2)', [sharedId, 3]), /sudah diproses/);
+  await reset();
+  await db.exec("DELETE FROM public.invoices WHERE job_id='JOB-SN-PENDING-2'");
+  await actAs(uid(1));
+  const withdrawn = await db.query('SELECT public.withdraw_schedule_note_team($1,$2) AS result', [sharedId, 3]);
+  assert.equal(withdrawn.rows[0].result.note.version, 4);
+  assert.deepEqual(withdrawn.rows[0].result.orders.map(order => order.status), ['CANCELLED', 'CANCELLED']);
+  const replayedWithdrawal = await db.query('SELECT public.withdraw_schedule_note_team($1,$2) AS result', [sharedId, 3]);
+  assert.equal(replayedWithdrawal.rows[0].result.already_withdrawn, true);
+  const reconfirmed = await db.query('SELECT public.confirm_schedule_note_team_pending($1,$2,$3,$4) AS result', [
+    sharedId, 4, [pendingJob('JOB-SN-REON-1', '09:00'), pendingJob('JOB-SN-REON-2', '11:00')], 'Owner Fixture',
+  ]);
+  assert.deepEqual(reconfirmed.rows[0].result.orders.map(order => order.status), ['PENDING', 'PENDING'], 'OFF then ON creates new pending orders');
+  assert.deepEqual(reconfirmed.rows[0].result.note.planning_order_ids, ['JOB-SN-REON-1', 'JOB-SN-REON-2']);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM public.orders WHERE id LIKE 'JOB-SN-PENDING-%' AND status='CANCELLED'")).rows[0].n, 2,
+    'reconfirmation preserves cancelled order history');
+  await reset();
+
+  const legacyStatus = (await db.query("SELECT status FROM public.orders WHERE id='JOB-SN-QA-1'")).rows[0].status;
+  assert.equal(legacyStatus, 'CONFIRMED', 'migration must not rewrite historical confirmations');
+
   const noteCountBeforeReapply = (await db.query('SELECT count(*)::int AS n FROM public.schedule_note_blocks')).rows[0].n;
   const orderCountBeforeReapply = (await db.query('SELECT count(*)::int AS n FROM public.orders')).rows[0].n;
   await db.exec(migration);
   await db.exec(planningMigration);
+  await db.exec(reviewMigration);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.schedule_note_blocks')).rows[0].n, noteCountBeforeReapply);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.orders')).rows[0].n, orderCountBeforeReapply);
 
-  console.log('PASS: note access, shared edits, optimistic conflict, soft delete, atomic team confirmation, retry dedup, immutability after confirmation, invalid-batch rollback, role denials, and safe migration reapply.');
+  console.log('PASS: shared review corrections, role/version guards, PENDING team confirmation, safe atomic OFF, legacy preservation, prior note checks, and migration reapply.');
 } finally {
   await db.close();
 }

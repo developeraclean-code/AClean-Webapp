@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findScheduleNoteOrderMatches, scheduleNoteJobErrors, scheduleNoteJobsPayload } from "../scheduleNotePlanning.js";
+import { findScheduleNoteOrderMatches, parseScheduleNoteGroup, replaceScheduleNoteReviewRows, sameScheduleNoteReviews, scheduleNoteJobErrors, scheduleNoteJobsPayload, scheduleNoteReviewRows } from "../scheduleNotePlanning.js";
 
 const validJob = {
   customer: "Pelanggan QA", phone: "081234567890", address: "Alamat QA blok A",
@@ -39,5 +39,19 @@ describe("schedule note Planning Order confirmation", () => {
     const matches = findScheduleNoteOrderMatches(validJob, orders);
     expect(matches.exact.map(order => order.id)).toEqual(["EXACT"]);
     expect(matches.related.map(order => order.id)).toEqual(["RELATED"]);
+  });
+
+  it("stores only current job corrections and replaces remote group corrections", () => {
+    const group = { id: "2026-11-23-team-1", name: "Team 1", text: "Jam 9: Pelanggan QA 628123456789 / Cleaning 1 unit / Alamat QA blok A" };
+    const [job] = parseScheduleNoteGroup(group, "2026-11-23");
+    const local = { [job.id]: { customer: "Nama hasil koreksi", requestId: "local-only" }, "stale-job": { customer: "Lama" } };
+    expect(scheduleNoteReviewRows(group, "2026-11-23", local)).toEqual({ [job.id]: { customer: "Nama hasil koreksi" } });
+    expect(replaceScheduleNoteReviewRows(local, { [job.id]: { customer: "Versi sebelumnya" } }, { [job.id]: { customer: "Versi bersama" } }))
+      .toMatchObject({ [job.id]: { customer: "Versi bersama" }, "stale-job": { customer: "Lama" } });
+  });
+
+  it("compares shared JSON corrections independent of database key order", () => {
+    expect(sameScheduleNoteReviews({ job: { units: 2, customer: "Ibu A" } }, { job: { customer: "Ibu A", units: 2 } })).toBe(true);
+    expect(sameScheduleNoteReviews({ job: { units: 2 } }, { job: { units: 3 } })).toBe(false);
   });
 });

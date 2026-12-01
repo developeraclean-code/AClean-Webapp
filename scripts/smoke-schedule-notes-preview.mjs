@@ -2,7 +2,8 @@ import { chromium } from '@playwright/test';
 
 const origin = process.env.PREVIEW_ORIGIN || 'http://127.0.0.1:3001';
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const page = await context.newPage();
 const pageErrors = [];
 page.on('pageerror', error => pageErrors.push(error.message));
 
@@ -30,6 +31,14 @@ try {
   await page.getByLabel('Alamat').first().fill('Jl. Mawar No. 9, Jakarta');
   await page.getByRole('dialog').getByRole('button', { name: 'Tutup' }).last().click();
   await page.getByText(/Jl. Mawar No. 9, Jakarta/).first().waitFor();
+  await page.waitForFunction(() => {
+    const rows = JSON.parse(localStorage.getItem('aclean_schedule_notes_preview_rows_v1') || '[]');
+    return rows.some(row => row.group_name === 'Team 2' && Object.values(row.review_rows || {}).some(review => review.address === 'Jl. Mawar No. 9, Jakarta'));
+  });
+  const secondTab = await context.newPage();
+  await secondTab.goto(`${origin}/preview/schedule-notes/index.html`);
+  await secondTab.getByText(/Jl. Mawar No. 9, Jakarta/).first().waitFor();
+  await secondTab.close();
   await team2.click();
   if (await page.getByLabel('Alamat').first().inputValue() !== 'Jl. Mawar No. 9, Jakarta') throw new Error('Koreksi popup tidak bertahan pada kartu');
   if (await page.getByLabel('Teknisi').first().inputValue() !== 'Budi (simulasi)') throw new Error('Team 2 tidak memakai teknisi preset');

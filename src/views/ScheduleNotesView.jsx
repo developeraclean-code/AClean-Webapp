@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { planningWeek, estimatedEnd } from "../lib/teamPlanning.js";
-import { findScheduleNoteOrderMatches, parseScheduleNoteGroup, scheduleNoteDraftForGroup, scheduleNoteJobErrors, scheduleNoteTeamPreset } from "../lib/scheduleNotePlanning.js";
+import { findScheduleNoteOrderMatches, parseScheduleNoteGroup, replaceScheduleNoteReviewRows, sameScheduleNoteReviews, scheduleNoteDraftForGroup, scheduleNoteJobErrors, scheduleNoteReviewRows, scheduleNoteTeamPreset } from "../lib/scheduleNotePlanning.js";
 import "./ScheduleNotesView.css";
 
 const STORE_PREFIX = "aclean_week_planner_v1:";
@@ -78,7 +78,9 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
   const hydratedWeek = useRef("");
   const bookRef = useRef(book);
   const orderCheckRun = useRef(0);
+  const openPreviewGroupIds = useRef(new Set());
   bookRef.current = book;
+  openPreviewGroupIds.current = syncDay ? new Set(syncPreview.map(entry => entry.groupId)) : new Set();
   const queueRemoteChange = row => {
     const alreadyQueued = remoteChangeQueue.current.some(item => item.id === row.id && item.version >= row.version);
     if ((activeRemoteChange.current?.id === row.id && activeRemoteChange.current.version >= row.version) || alreadyQueued) return;
@@ -142,17 +144,19 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
       if (hydratedWeek.current !== weekStart) {
         if (rows.length) {
           const remoteWeek = {};
+          const cachedWeek = bookRef.current.weeks[weekStart] || {};
           rows.filter(row => !row.is_deleted).forEach(row => {
             remoteWeek[row.day_date] ||= { groups: [], syncRows: {} };
             remoteWeek[row.day_date].groups.push({ id: row.id, name: row.group_name, text: row.content, planningOrderIds: row.planning_order_ids || [], planningSyncedAt: row.planning_synced_at || null });
+            const localReviews = scheduleNoteReviewRows({ id: row.id, name: row.group_name, text: row.content }, row.day_date, cachedWeek[row.day_date]?.syncRows);
+            const remoteReviews = row.review_rows || {};
+            const localDiffers = Object.keys(localReviews).length && !sameScheduleNoteReviews(localReviews, remoteReviews);
+            if (localDiffers) { dirtyGroups.current.add(row.id); queueRemoteChange(row); }
+            Object.assign(remoteWeek[row.day_date].syncRows, remoteReviews, ...(localDiffers ? [localReviews] : []));
             versions.current.set(row.id, row.version);
           });
           setBook(previous => {
-            const cachedWeek = previous.weeks[weekStart] || {};
-            const mergedWeek = Object.fromEntries(Object.entries(remoteWeek).map(([date, day]) => [date, {
-              ...day, syncRows: cachedWeek[date]?.syncRows || {},
-            }]));
-            return { ...previous, weeks: { ...previous.weeks, [weekStart]: mergedWeek } };
+            return { ...previous, weeks: { ...previous.weeks, [weekStart]: remoteWeek } };
           });
           setCloudHint("Jadwal bersama dimuat dari backend.");
         }
@@ -165,6 +169,12 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
         for (const changed of changedRows) {
           if (dirtyGroups.current.has(changed.id)) queueRemoteChange(changed);
           else {
+            const previewWasOpen = openPreviewGroupIds.current.has(changed.id);
+            if (previewWasOpen) {
+              setSyncDay(null);
+              setSyncPreview([]);
+              setCloudHint("Pratinjau ditutup karena tim diubah oleh admin lain. Buka lagi untuk memeriksa data terbaru.");
+            }
             setBook(previous => {
               const target = previous.weeks[weekStart]?.[changed.day_date] || emptyDay(changed.day_date);
               const groups = target.groups || [];
@@ -172,12 +182,18 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
               const next = changed.is_deleted ? groups.filter(group => group.id !== changed.id)
                 : exists ? groups.map(group => group.id === changed.id ? { id: changed.id, name: changed.group_name, text: changed.content, planningOrderIds: changed.planning_order_ids || [], planningSyncedAt: changed.planning_synced_at || null } : group)
                   : [...groups, { id: changed.id, name: changed.group_name, text: changed.content, planningOrderIds: changed.planning_order_ids || [], planningSyncedAt: changed.planning_synced_at || null }];
-              return { ...previous, weeks: { ...previous.weeks, [weekStart]: { ...previous.weeks[weekStart], [changed.day_date]: { ...target, groups: next } } } };
+              const priorRow = remoteRows.current.get(changed.id);
+              const syncRows = replaceScheduleNoteReviewRows(target.syncRows, priorRow?.review_rows, changed.is_deleted ? {} : changed.review_rows);
+              return { ...previous, weeks: { ...previous.weeks, [weekStart]: { ...previous.weeks[weekStart], [changed.day_date]: { ...target, groups: next, syncRows } } } };
             });
             versions.current.set(changed.id, changed.version);
-            setCloudHint(`${changed.updated_by || "Admin lain"} memperbarui jadwal ${labelDate(changed.day_date)}.`);
+            if (!previewWasOpen) setCloudHint(`${changed.updated_by || "Admin lain"} memperbarui jadwal ${labelDate(changed.day_date)}.`);
           }
         }
+      }
+      for (const [id, localRow] of remoteRows.current) {
+        const fetchedRow = nextMap.get(id);
+        if (fetchedRow && localRow.version > fetchedRow.version) nextMap.set(id, localRow);
       }
       remoteRows.current = nextMap;
       timer = setTimeout(loadRemote, 20000);
@@ -212,7 +228,7 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
     return { ...prev, weeks: { ...prev.weeks, [weekStart]: { ...currentWeek, [date]: changed } } };
   });
   useEffect(() => {
-    if (!supabase || !weekStart || loadedKey !== key || hydratedWeek.current !== weekStart || !dirtyGroups.current.size) return undefined;
+    if (!supabase || !weekStart || loadedKey !== key || hydratedWeek.current !== weekStart || !dirtyGroups.current.size || activeRemoteChange.current) return undefined;
     setCloudState("saving");
     const timeout = setTimeout(async () => {
       const ids = [...dirtyGroups.current].filter(id => !savingGroups.current.has(id));
@@ -224,31 +240,47 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
         const group = located || deleted;
         if (!group) { dirtyGroups.current.delete(id); continue; }
         const previous = remoteRows.current.get(id);
-        const savedSnapshot = { date: group.date, name: group.name || "", text: group.text || "", deleted: !located };
+        const reviews = located ? scheduleNoteReviewRows(group, group.date, currentWeek[group.date]?.syncRows) : {};
+        const savedSnapshot = { date: group.date, name: group.name || "", text: group.text || "", deleted: !located, reviews };
         savingGroups.current.add(id);
-        const { data, error } = await supabase.rpc("save_schedule_note_block", {
-          p_id: id, p_week_start: weekStart, p_day_date: group.date,
-          p_group_name: group.name || "", p_content: group.text || "",
-          p_sort_order: group.index ?? previous?.sort_order ?? 0,
-          p_expected_version: versions.current.get(id) ?? 0,
-          p_mutation_id: crypto.randomUUID(), p_is_deleted: !located,
-        });
-        if (error) {
+        const reportSaveError = async error => {
           savingGroups.current.delete(id);
           setCloudState("conflict");
           setCloudHint(error.code === "40001" ? "Ada perubahan admin lain. Pilih apakah akan memuat versi terbaru atau mencoba simpan lagi." : `Belum tersimpan di backend: ${error.message}`);
           const latest = await supabase.from("schedule_note_blocks").select("*").eq("id", id).maybeSingle();
           if (latest.data) queueRemoteChange(latest.data);
-          return;
+        };
+        let row = previous;
+        const contentChanged = !previous || previous.week_start !== weekStart || previous.day_date !== group.date
+          || previous.group_name !== savedSnapshot.name || previous.content !== savedSnapshot.text
+          || previous.sort_order !== (group.index ?? previous.sort_order ?? 0) || Boolean(previous.is_deleted) !== savedSnapshot.deleted;
+        if (contentChanged) {
+          const { data, error } = await supabase.rpc("save_schedule_note_block", {
+            p_id: id, p_week_start: weekStart, p_day_date: group.date,
+            p_group_name: savedSnapshot.name, p_content: savedSnapshot.text,
+            p_sort_order: group.index ?? previous?.sort_order ?? 0,
+            p_expected_version: versions.current.get(id) ?? 0,
+            p_mutation_id: crypto.randomUUID(), p_is_deleted: savedSnapshot.deleted,
+          });
+          if (error || !data?.row) { await reportSaveError(error || { message: "Hasil simpan catatan kosong" }); return; }
+          row = data.row;
+          versions.current.set(id, row.version); remoteRows.current.set(id, row);
         }
-        const row = data?.row;
-        if (row) { versions.current.set(id, row.version); remoteRows.current.set(id, row); }
+        if (located && !sameScheduleNoteReviews(row?.review_rows || {}, reviews)) {
+          const { data, error } = await supabase.rpc("save_schedule_note_review_rows", {
+            p_note_id: id, p_expected_version: versions.current.get(id) ?? 0, p_review_rows: reviews,
+          });
+          if (error || !data?.row) { await reportSaveError(error || { message: "Hasil simpan koreksi kosong" }); return; }
+          row = data.row;
+          versions.current.set(id, row.version); remoteRows.current.set(id, row);
+        }
         savingGroups.current.delete(id);
         const latestWeek = bookRef.current.weeks[weekStart] || {};
         const latestGroup = Object.entries(latestWeek).flatMap(([date, day]) => (day.groups || []).map(candidate => ({ ...candidate, date }))).find(candidate => candidate.id === id);
         const latestDeleted = deletedGroups.current.get(id);
+        const latestReviews = latestGroup ? scheduleNoteReviewRows(latestGroup, latestGroup.date, latestWeek[latestGroup.date]?.syncRows) : {};
         const stillMatches = latestGroup
-          ? !savedSnapshot.deleted && latestGroup.date === savedSnapshot.date && latestGroup.name === savedSnapshot.name && latestGroup.text === savedSnapshot.text
+          ? !savedSnapshot.deleted && latestGroup.date === savedSnapshot.date && latestGroup.name === savedSnapshot.name && latestGroup.text === savedSnapshot.text && sameScheduleNoteReviews(latestReviews, savedSnapshot.reviews)
           : Boolean(latestDeleted) && savedSnapshot.deleted && latestDeleted.name === savedSnapshot.name && latestDeleted.text === savedSnapshot.text;
         if (stillMatches) { dirtyGroups.current.delete(id); deletedGroups.current.delete(id); }
       }
@@ -307,6 +339,8 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
     checkPlanningOrders(date).catch(() => {});
   };
   const updatePreview = (id, patch) => {
+    const groupId = syncPreview.find(entry => entry.id === id)?.groupId;
+    if (groupId) dirtyGroups.current.add(groupId);
     setSyncPreview(prev => prev.map(entry => entry.id === id ? { ...entry, ...patch } : entry));
     setReviewedRelated({});
     if (syncDay) setBook(prev => {
@@ -325,7 +359,7 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
       showNotif?.(`${invalid.length} job belum valid: ${invalid[0].errors.join(", ")}.`, "error");
       return;
     }
-    if (cloudState !== "online" || dirtyGroups.current.has(groupId) || !remoteRows.current.has(groupId)) {
+    if (cloudState !== "online" || dirtyGroups.current.has(groupId) || savingGroups.current.has(groupId) || activeRemoteChange.current || !remoteRows.current.has(groupId)) {
       showNotif?.("Tunggu catatan tim tersimpan di backend sebelum konfirmasi.", "warning");
       return;
     }
@@ -415,12 +449,15 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
     setBook(previous => {
       const target = previous.weeks[weekStart]?.[row.day_date] || emptyDay(row.day_date);
       const groups = target.groups || [];
-    const next = row.is_deleted ? groups.filter(group => group.id !== row.id)
+      const next = row.is_deleted ? groups.filter(group => group.id !== row.id)
         : groups.some(group => group.id === row.id)
           ? groups.map(group => group.id === row.id ? { id: row.id, name: row.group_name, text: row.content, planningOrderIds: row.planning_order_ids || [], planningSyncedAt: row.planning_synced_at || null } : group)
           : [...groups, { id: row.id, name: row.group_name, text: row.content, planningOrderIds: row.planning_order_ids || [], planningSyncedAt: row.planning_synced_at || null }];
-      return { ...previous, weeks: { ...previous.weeks, [weekStart]: { ...previous.weeks[weekStart], [row.day_date]: { ...target, groups: next } } } };
+      const previousRow = remoteRows.current.get(row.id);
+      const syncRows = replaceScheduleNoteReviewRows(target.syncRows, previousRow?.review_rows, row.review_rows);
+      return { ...previous, weeks: { ...previous.weeks, [weekStart]: { ...previous.weeks[weekStart], [row.day_date]: { ...target, groups: next, syncRows } } } };
     });
+    setSyncDay(null);
     dirtyGroups.current.delete(row.id); deletedGroups.current.delete(row.id);
     versions.current.set(row.id, row.version); remoteRows.current.set(row.id, row);
     advanceRemoteChange(); setCloudState("online"); setCloudHint(`Versi ${row.updated_by || "admin lain"} dimuat.`);
@@ -471,14 +508,14 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
               </div>
             </div>
             <textarea value={group.text} disabled={isConfirmed} onChange={event => updateDay(item.date, current => ({ ...current, groups: current.groups.map(row => row.id === group.id ? { ...row, text: event.target.value } : row) }))} placeholder={`Jam 9: nama pelanggan / WhatsApp / layanan dan detail / alamat\nJam 12: istirahat\n\nTulis catatan panjang untuk ${group.name || "tim ini"}…`} rows={8} aria-label={`Catatan ${DAYS[index]} untuk ${group.name}`} />
-            {groupEntries.length > 0 && <div className="week-planner-draft-jobs"><strong>Hasil pratinjau · {group.name}</strong><small>Koreksi popup tersimpan di browser ini; catatan asli tetap utuh.</small>{groupEntries.map((entry, entryIndex) => <div className="week-planner-draft-job" key={entry.id}><span>Job {entryIndex + 1} · {entry.time} · {entry.customer || "Nama belum lengkap"}</span><small>{entry.service} · {entry.units} unit · {entry.phone || "WA belum lengkap"} · {entry.address || "Alamat belum lengkap"}{entry.team_slot ? ` · ${entry.team_slot}` : ""}{entry.teknisi ? ` · ${entry.teknisi}` : ""}</small>{!entry.orderId && scheduleNoteJobErrors(entry).length > 0 && <small className="week-planner-job-review">⚠ Perlu dilengkapi sebelum ON</small>}{entry.orderId && <em>✓ {entry.orderId}</em>}</div>)}</div>}
+            {groupEntries.length > 0 && <div className="week-planner-draft-jobs"><strong>Hasil pratinjau · {group.name}</strong><small>Koreksi popup dibagikan setelah status autosave aktif; catatan asli tetap utuh.</small>{groupEntries.map((entry, entryIndex) => <div className="week-planner-draft-job" key={entry.id}><span>Job {entryIndex + 1} · {entry.time} · {entry.customer || "Nama belum lengkap"}</span><small>{entry.service} · {entry.units} unit · {entry.phone || "WA belum lengkap"} · {entry.address || "Alamat belum lengkap"}{entry.team_slot ? ` · ${entry.team_slot}` : ""}{entry.teknisi ? ` · ${entry.teknisi}` : ""}</small>{!entry.orderId && scheduleNoteJobErrors(entry).length > 0 && <small className="week-planner-job-review">⚠ Perlu dilengkapi sebelum ON</small>}{entry.orderId && <em>✓ {entry.orderId}</em>}</div>)}</div>}
             <div className="week-planner-group-foot"><span>{group.text.length.toLocaleString("id-ID")} karakter · {groupEntries.length} job terdeteksi</span>{isConfirmed && <span className="week-planner-synced">✓ {group.planningOrderIds.length} Planning Order dibuat</span>}</div>
             {isConfirmed && <button className="week-planner-open-planning" onClick={onOpenPlanning}>Buka Planning Order →</button>}
           </article>; })}<button className="week-planner-add-team" onClick={() => addTeam(item.date)}>＋ Tambah grup tim</button></div>
         </section>;
       })}
     </div>
-    <p className="week-planner-footnote">{approvalMode ? "Mode preview lokal: ON berarti tim sudah masuk Planning Order simulasi. Klik OFF untuk mencabutnya hanya jika seluruh order masih PENDING tanpa aktivitas. Koreksi dari popup muncul pada hasil pratinjau kartu; catatan asli tetap utuh." : "Catatan tersimpan bersama di backend. ON mengizinkan konfirmasi tim setelah pratinjau; OFF hanya menyimpan catatan dan menonaktifkan konfirmasi. Pilihan ON/OFF berlaku di browser ini. Setelah dikonfirmasi, perubahan jadwal dilakukan dari Planning Order."}</p>
+    <p className="week-planner-footnote">{approvalMode ? "ON berarti tim sudah masuk Planning Order. Klik OFF untuk mencabutnya hanya jika seluruh order masih PENDING tanpa aktivitas. Koreksi popup muncul pada kartu tim dan dibagikan setelah autosave berhasil; catatan asli tetap utuh." : "Catatan tersimpan bersama di backend. ON mengizinkan konfirmasi tim setelah pratinjau; OFF hanya menyimpan catatan dan menonaktifkan konfirmasi. Pilihan ON/OFF berlaku di browser ini. Setelah dikonfirmasi, perubahan jadwal dilakukan dari Planning Order."}</p>
 
     {syncDay && <div className="week-sync-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !syncBusy) setSyncDay(null); }}><section className="week-sync-dialog" role="dialog" aria-modal="true" aria-labelledby="week-sync-title">
       <header><div><span className="week-planner-eyebrow">KONFIRMASI PLANNING ORDER PER TIM</span><h2 id="week-sync-title">{DAYS[days.findIndex(day => day.date === syncDay)]} · {labelDate(syncDay, { day: "numeric", month: "long", year: "numeric" })}</h2><p>Periksa data. Konfirmasi akan membuat job sungguhan di Planning Order, tanpa mengirim WA dispatch.</p></div><button disabled={syncBusy} aria-label="Tutup" onClick={() => setSyncDay(null)}>×</button></header>
@@ -518,7 +555,7 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
           {relatedCount > 0 && exactCount === 0 && <label className="week-sync-review"><input type="checkbox" checked={Boolean(reviewedRelated[group.id])} onChange={event => setReviewedRelated(previous => ({ ...previous, [group.id]: event.target.checked }))}/> Saya sudah memeriksa {relatedCount} order lain dengan nomor WA dan tanggal yang sama; pekerjaan di catatan ini memang berbeda.</label>}
           {pendingEntries.length === 0
             ? <button onClick={onOpenPlanning}>Job sudah dibuat · buka Planning Order →</button>
-            : <button className="week-planner-sync week-sync-confirm" disabled={syncBusy || groupInvalid || cloudState !== "online" || (!approvalMode && !syncEnabled(group.id)) || orderCheck !== "ready" || exactCount > 0 || (relatedCount > 0 && !reviewedRelated[group.id])} onClick={() => confirmTeam(group.id)}>{syncBusy ? "Memeriksa & menyimpan…" : approvalMode ? `Konfirmasi & ON ${pendingEntries.length} job` : `Konfirmasi ${pendingEntries.length} job ke Planning Order`}</button>}
+            : <button className="week-planner-sync week-sync-confirm" disabled={syncBusy || groupInvalid || cloudState !== "online" || dirtyGroups.current.has(group.id) || savingGroups.current.has(group.id) || Boolean(remoteChange) || (!approvalMode && !syncEnabled(group.id)) || orderCheck !== "ready" || exactCount > 0 || (relatedCount > 0 && !reviewedRelated[group.id])} onClick={() => confirmTeam(group.id)}>{syncBusy ? "Memeriksa & menyimpan…" : approvalMode ? `Konfirmasi & ON ${pendingEntries.length} job` : `Konfirmasi ${pendingEntries.length} job ke Planning Order`}</button>}
         </section>;
       })}</div>
       <footer><span>{syncPreview.filter(row => !row.orderId).length} job menunggu konfirmasi</span><button disabled={syncBusy} onClick={() => setSyncDay(null)}>Tutup</button></footer>

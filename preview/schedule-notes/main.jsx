@@ -67,12 +67,14 @@ function readOrders() {
 const rows = new Map(readRows().map(row => [row.id, row]));
 const previewOrders = new Map(readOrders().map(order => [order.id, order]));
 const persist = () => localStorage.setItem(STORAGE_KEY, JSON.stringify([...rows.values()]));
+const refreshRows = () => { rows.clear(); readRows().forEach(row => rows.set(row.id, row)); };
 const copy = row => structuredClone(row);
 
 function query(table) {
   const filters = [];
   let maxRows = Infinity;
   const response = () => {
+    if (table === "schedule_note_blocks") refreshRows();
     const source = table === "team_presets"
       ? localFixture?.presets || [{ slot: "Team 01", teknisi: "Andi (simulasi)", sort_order: 0 }, { slot: "Team 02", teknisi: "Budi (simulasi)", sort_order: 1 }, { slot: "Team 03", teknisi: "Cici (simulasi)", sort_order: 2 }]
       : table === "schedule_note_blocks" ? [...rows.values()]
@@ -93,7 +95,18 @@ function query(table) {
 const supabase = {
   from: query,
   async rpc(name, args) {
-    if (name !== "save_schedule_note_block") return { data: null, error: { message: `RPC ${name} tidak tersedia di preview` } };
+    if (!["save_schedule_note_block", "save_schedule_note_review_rows"].includes(name)) return { data: null, error: { message: `RPC ${name} tidak tersedia di preview` } };
+    refreshRows();
+    if (name === "save_schedule_note_review_rows") {
+      const previous = rows.get(args.p_note_id);
+      if (!previous || previous.version !== args.p_expected_version || previous.planning_order_ids?.length) {
+        return { data: null, error: { code: "40001", message: "Versi catatan sudah berubah" } };
+      }
+      const row = { ...previous, review_rows: args.p_review_rows, version: previous.version + 1, updated_by: "Preview", updated_at: new Date().toISOString() };
+      rows.set(row.id, row);
+      persist();
+      return { data: { row: copy(row) }, error: null };
+    }
     const previous = rows.get(args.p_id);
     if ((previous?.version || 0) !== args.p_expected_version) {
       return { data: null, error: { code: "40001", message: "Versi catatan sudah berubah" } };
@@ -120,6 +133,7 @@ function App() {
   const technicians = useMemo(() => (localFixture?.technicians || ["Andi (simulasi)", "Budi (simulasi)", "Cici (simulasi)"]).map(name => ({ name, role: "Teknisi", active: true })), []);
 
   const confirmTeam = async (date, groupId, expectedVersion, jobs) => {
+    refreshRows();
     const prior = rows.get(groupId);
     if (!prior || prior.day_date !== date || prior.version !== expectedVersion) throw new Error("Catatan berubah. Muat ulang sebelum konfirmasi.");
     if (prior.planning_order_ids?.length) {
@@ -138,6 +152,7 @@ function App() {
     return { note: copy(note), orders: created, alreadyConfirmed: false };
   };
   const withdrawTeam = async (date, groupId, expectedVersion) => {
+    refreshRows();
     const prior = rows.get(groupId);
     if (!prior || prior.day_date !== date || prior.version !== expectedVersion) throw new Error("Catatan berubah. Muat ulang sebelum OFF.");
     const ids = prior.planning_order_ids || [];
