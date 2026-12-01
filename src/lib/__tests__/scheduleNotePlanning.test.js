@@ -25,6 +25,8 @@ describe("schedule note Planning Order confirmation", () => {
       teknisi: "Teknisi QA", notes: "Job QA",
     });
     expect(payload).not.toHaveProperty("requestId");
+    const [withCrew] = scheduleNoteJobsPayload([{ ...validJob, groupName: "Team 7 Eri dan Fahmi" }]);
+    expect(withCrew.notes).toBe("Team 7 Eri dan Fahmi — Job QA");
   });
 
   it("separates an existing job from another visit on the same date", () => {

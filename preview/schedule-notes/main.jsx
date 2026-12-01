@@ -4,13 +4,18 @@ import { planningWeek } from "../../src/lib/teamPlanning.js";
 import ScheduleNotesView from "../../src/views/ScheduleNotesView.jsx";
 import "./preview.css";
 
-const TODAY = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+const scenario = new URLSearchParams(window.location.search).get("scenario");
+const localFixture = scenario === "nov30"
+  ? await fetch("./nov30.local.json", { cache: "no-store" }).then(response => response.ok ? response.json() : null).catch(() => null)
+  : null;
+const TODAY = localFixture?.date || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 const monday = planningWeek(TODAY)[0].date;
-const STORAGE_KEY = "aclean_schedule_notes_preview_rows_v1";
-const ORDER_KEY = "aclean_schedule_notes_preview_orders_v1";
+const previewUserId = scenario === "nov30" ? "preview-owner-nov30" : "preview-owner";
+const STORAGE_KEY = `aclean_schedule_notes_preview_rows_v1${scenario === "nov30" ? ":nov30" : ""}`;
+const ORDER_KEY = `aclean_schedule_notes_preview_orders_v1${scenario === "nov30" ? ":nov30" : ""}`;
 const firstDay = planningWeek(TODAY)[0].date;
 const secondDay = planningWeek(TODAY)[1].date;
-const seedRows = [
+const standardSeedRows = [
   {
     id: `${firstDay}-team-1`, week_start: monday, day_date: firstDay,
     group_name: "Team 1", sort_order: 0,
@@ -33,13 +38,19 @@ const seedRows = [
     updated_by: "Preview", updated_at: new Date().toISOString(),
   },
 ];
-const seedOrders = [{
+const seedRows = localFixture?.groups?.map((group, index) => ({
+  id: `${monday}-sample-team-${index + 1}`, week_start: monday, day_date: localFixture.date,
+  group_name: group.name, sort_order: index, content: group.text, version: 1, is_deleted: false,
+  planning_order_ids: [], planning_synced_at: null, updated_by: "Preview", updated_at: new Date().toISOString(),
+})) || standardSeedRows;
+const standardSeedOrders = [{
   id: "DEMO-EXISTING-1", customer: "Pak Budi", phone: "6281234567891", date: secondDay,
   time: "10:00", service: "Repair", units: 1, team_slot: "Team 1", status: "PENDING",
 }, {
   id: "DEMO-RELATED-1", customer: "Ibu Rina", phone: "6281234567893", date: firstDay,
   time: "08:00", service: "Repair", units: 1, team_slot: "Team 2", status: "PENDING",
 }];
+const seedOrders = localFixture ? [] : standardSeedOrders;
 
 function readRows() {
   try {
@@ -63,7 +74,7 @@ function query(table) {
   let maxRows = Infinity;
   const response = () => {
     const source = table === "team_presets"
-      ? [{ slot: "Team 01", teknisi: "Andi (simulasi)", sort_order: 0 }, { slot: "Team 02", teknisi: "Budi (simulasi)", sort_order: 1 }, { slot: "Team 03", teknisi: "Cici (simulasi)", sort_order: 2 }]
+      ? localFixture?.presets || [{ slot: "Team 01", teknisi: "Andi (simulasi)", sort_order: 0 }, { slot: "Team 02", teknisi: "Budi (simulasi)", sort_order: 1 }, { slot: "Team 03", teknisi: "Cici (simulasi)", sort_order: 2 }]
       : table === "schedule_note_blocks" ? [...rows.values()]
         : table === "orders" ? [...previewOrders.values()] : [];
     return { data: source.filter(row => filters.every(([column, value]) => row[column] === value)).slice(0, maxRows).map(copy), error: null };
@@ -106,7 +117,7 @@ function App() {
   const [showCancelled, setShowCancelled] = useState(false);
   const [notice, setNotice] = useState("");
   const [incomingNote, setIncomingNote] = useState(null);
-  const technicians = useMemo(() => [{ name: "Andi (simulasi)", role: "Teknisi", active: true }, { name: "Budi (simulasi)", role: "Teknisi", active: true }, { name: "Cici (simulasi)", role: "Teknisi", active: true }], []);
+  const technicians = useMemo(() => (localFixture?.technicians || ["Andi (simulasi)", "Budi (simulasi)", "Cici (simulasi)"]).map(name => ({ name, role: "Teknisi", active: true })), []);
 
   const confirmTeam = async (date, groupId, expectedVersion, jobs) => {
     const prior = rows.get(groupId);
@@ -167,15 +178,16 @@ function App() {
       <button onClick={() => setPage("planning")} className={page === "planning" ? "active" : ""}>📌 Planning Order <span>{orders.filter(order => order.status !== "CANCELLED").length}</span></button>
       <button onClick={() => setPage("notes")} className={page === "notes" ? "active" : ""}>🗒️ Papan Catatan</button>
       <p>Data simulasi tersimpan hanya di browser ini. Tidak terhubung ke Supabase produksi.</p>
+      {scenario === "nov30" && <p>Contoh Senin, 30 November 2026 · {localFixture ? "6 tim" : "file contoh lokal belum tersedia"}.</p>}
     </aside>
     <div className="notes-demo-content">
       <div className="notes-demo-toolbar">
         <span>Owner Simulasi · {page === "notes" ? "Papan Catatan" : "Planning Order"}</span>
-        <div><button onClick={() => { setPage("notes"); setIncomingNote({ customer: "Pelanggan WhatsApp", phone: "6281234567892", body: "Minta cleaning 1 unit di Jl. Kenanga No. 4" }); }}>＋ Contoh pesan WA</button><button onClick={() => { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(ORDER_KEY); localStorage.removeItem("aclean_week_planner_v1:preview-owner"); localStorage.removeItem("aclean_week_planner_sync_v1:preview-owner"); window.location.reload(); }}>Reset simulasi</button></div>
+        <div><button onClick={() => { setPage("notes"); setIncomingNote({ customer: "Pelanggan WhatsApp", phone: "6281234567892", body: "Minta cleaning 1 unit di Jl. Kenanga No. 4" }); }}>＋ Contoh pesan WA</button><button onClick={() => { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(ORDER_KEY); localStorage.removeItem(`aclean_week_planner_v1:${previewUserId}`); localStorage.removeItem(`aclean_week_planner_sync_v1:${previewUserId}`); window.location.reload(); }}>Reset simulasi</button></div>
       </div>
       {notice && <div className="notes-demo-notice" role="status">{notice}</div>}
       {page === "notes" ? <ScheduleNotesView
-        currentUser={{ id: "preview-owner", name: "Owner Simulasi", role: "Owner" }}
+        currentUser={{ id: previewUserId, name: "Owner Simulasi", role: "Owner" }}
         TODAY={TODAY} ordersData={orders} teknisiData={technicians}
         incomingNote={incomingNote} onIncomingConsumed={() => setIncomingNote(null)}
         onConfirmTeam={confirmTeam} onWithdrawTeam={withdrawTeam} approvalMode

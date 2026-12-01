@@ -1,13 +1,82 @@
 import { normalizePhone } from "./phone.js";
+import { estimatedEnd } from "./teamPlanning.js";
 
 const SERVICES = new Set(["Cleaning", "Repair", "Install", "Complain", "Maintenance"]);
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+function textHash(value) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+  return (hash >>> 0).toString(36);
+}
+
+function noteTime(hourText, minuteText, previousMinutes) {
+  const hour = Number(hourText), minute = Number(minuteText || 0);
+  if (!Number.isInteger(hour) || hour > 23 || !Number.isInteger(minute) || minute > 59) return null;
+  let total = hour * 60 + minute;
+  // Catatan harian sering menulis "jam 2" setelah jadwal pagi untuk pukul 14.00.
+  if (hour >= 1 && hour <= 6 && previousMinutes >= 8 * 60 && total < previousMinutes) total += 12 * 60;
+  return { value: `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`, minutes: total };
+}
+
+function noteService(raw) {
+  if (/\b(?:complain|komplain|keluhan)\b/i.test(raw)) return { service: "Complain", review: false };
+  if (/\b(?:service|servis)\s+(?:cleaning|cuci)\b/i.test(raw)) return { service: "Cleaning", review: false };
+  if (/\b(?:pcb|pergantian|ganti|test\s*press|drain|repair)\b/i.test(raw)) return { service: "Repair", review: false };
+  if (/\b(?:pemasangan|instal(?:l)?|pasang\s+\d+\s*(?:unit\s*)?ac)\b/i.test(raw)) return { service: "Install", review: false };
+  if (/\b(?:service|servis|maintenance)\b/i.test(raw)) return { service: "Maintenance", review: !/\bmaintenance\b/i.test(raw) };
+  if (/\b(?:cleaning|cuci)\b/i.test(raw)) return { service: "Cleaning", review: false };
+  return { service: "Cleaning", review: true };
+}
+
+function noteUnits(raw) {
+  const match = raw.match(/\b(\d{1,2})\s*(?:unit\s*)?ac\b|\b(\d{1,2})\s*unit\b|\b(?:service|servis)\s+(\d{1,2})\b/i);
+  const count = Number(match?.[1] || match?.[2] || match?.[3]);
+  return { units: count || 1, review: !count };
+}
+
+function noteAddress(parts) {
+  return parts.slice(1).map(part => part.replace(/\s*»\s*Lihat Maps:.*$/i, "").trim())
+    .filter(part => part && !/(?:\+?62|0)\s?\d[\d\s().-]{7,}/.test(part)
+      && !/^(?:note|catatan|bawa|tolong|free|request|lihat maps|infokan|foto|cek dulu|perubahan jam|perubhn jam)\b/i.test(part)
+      && !/\b(?:cleaning|cuci|service|servis|complain|komplain|maintenance|repair|install|pemasangan|pasang|pergantian|test\s*press)\b/i.test(part))
+    .join(" / ");
+}
+
+export function parseScheduleNoteGroup(group, date) {
+  const starts = [];
+  let previousMinutes = null;
+  for (const line of String(group.text || "").split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:jam|pukul)\s*(\d{1,2})(?:[.:](\d{1,2}))?\s*[:：-]\s*(.*)$/i);
+    if (match) {
+      const time = noteTime(match[1], match[2], previousMinutes);
+      if (time) previousMinutes = time.minutes;
+      starts.push({ time: time?.value || null, text: [match[3]] });
+    } else if (starts.length) starts.at(-1).text.push(line);
+  }
+  return starts.filter(entry => entry.time && entry.text.join(" ").trim() && !/\b(istirahat|makan siang|break)\b/i.test(entry.text.join(" ")))
+    .map((entry, index) => {
+      const raw = entry.text.join(" ").replace(/\s+/g, " ").trim();
+      const parts = raw.split(/\s*\|\s*|\s+\/\s+/).map(part => part.trim()).filter(Boolean);
+      const phoneMatch = raw.match(/(?:\+?62|0)\s?\d[\d\s().-]{7,}/);
+      const phone = phoneMatch ? normalizePhone(phoneMatch[0]) : "";
+      const customer = (parts[0] || raw).replace(phoneMatch?.[0]?.trim() || "", "").replace(/\bWhatsApp\s*:?\s*$/i, "").replace(/[,:-]+$/, "").trim();
+      const { service, review: serviceReviewRequired } = noteService(raw);
+      const { units, review: unitsReviewRequired } = noteUnits(raw);
+      return {
+        id: `${group.id}-${index}-${textHash(raw)}`, groupId: group.id, requestId: crypto.randomUUID(), date,
+        time: entry.time, time_end: estimatedEnd(entry.time, service, units), team_slot: "", groupName: group.name,
+        customer, phone, address: noteAddress(parts), service, units, serviceReviewRequired, unitsReviewRequired,
+        notes: raw, raw, orderId: null,
+      };
+    });
+}
 
 export function scheduleNoteTeamPreset(groupName, presets = []) {
   const name = String(groupName || "").trim();
   const exact = presets.find(preset => String(preset.slot || "").trim().toLowerCase() === name.toLowerCase());
   if (exact) return exact;
-  const number = name.match(/^(?:team|tim)\s*0*(\d+)$/i)?.[1];
+  const number = name.match(/^(?:team|tim)\s*0*(\d+)\b/i)?.[1];
   if (!number) return null;
   return presets.find(preset => String(preset.slot || "").trim().match(/^(?:team|tim)\s*0*(\d+)$/i)?.[1] === number) || null;
 }
@@ -26,6 +95,8 @@ export function scheduleNoteDraftForGroup(entry, group, prior = {}, presets = []
 
 export function scheduleNoteJobErrors(job) {
   const errors = [];
+  if (job?.serviceReviewRequired) errors.push("Layanan perlu dipilih ulang dari catatan");
+  if (job?.unitsReviewRequired) errors.push("Jumlah unit perlu diperiksa");
   if (String(job?.customer || "").trim().length < 2) errors.push("Nama pelanggan belum lengkap");
   if (!/^\d{8,15}$/.test(normalizePhone(job?.phone))) errors.push("Nomor WhatsApp belum valid");
   if (String(job?.address || "").trim().length < 5) errors.push("Alamat belum lengkap");
@@ -53,7 +124,7 @@ export function scheduleNoteJobsPayload(jobs) {
     time: job.time,
     time_end: job.time_end,
     team_slot: String(job.team_slot || "").trim(),
-    notes: String(job.raw || job.notes || "").trim(),
+    notes: [String(job.groupName || "").trim(), String(job.raw || job.notes || "").trim()].filter(Boolean).join(" — "),
   }));
 }
 

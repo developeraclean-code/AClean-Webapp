@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { planningWeek, estimatedEnd } from "../lib/teamPlanning.js";
-import { normalizePhone } from "../lib/phone.js";
-import { findScheduleNoteOrderMatches, scheduleNoteDraftForGroup, scheduleNoteJobErrors, scheduleNoteTeamPreset } from "../lib/scheduleNotePlanning.js";
+import { findScheduleNoteOrderMatches, parseScheduleNoteGroup, scheduleNoteDraftForGroup, scheduleNoteJobErrors, scheduleNoteTeamPreset } from "../lib/scheduleNotePlanning.js";
 import "./ScheduleNotesView.css";
 
 const STORE_PREFIX = "aclean_week_planner_v1:";
@@ -37,42 +36,8 @@ function weekTitle(start) {
   const sameMonth = start.slice(0, 7) === end.slice(0, 7);
   return `${labelDate(start)} – ${labelDate(end, sameMonth ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" })}`;
 }
-function normalizeTime(hour, minute = "00") {
-  const h = Number(hour), m = Number(minute);
-  if (!Number.isInteger(h) || h < 0 || h > 23 || !Number.isInteger(m) || m < 0 || m > 59) return null;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-function textHash(value) {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
-  return (hash >>> 0).toString(36);
-}
-function parseGroup(group, date) {
-  const lines = String(group.text || "").split(/\r?\n/);
-  const starts = [];
-  const pattern = /^\s*(?:jam|pukul)\s*(\d{1,2})(?::(\d{2}))?\s*[:：-]\s*(.*)$/i;
-  lines.forEach(line => {
-    const match = line.match(pattern);
-    if (match) starts.push({ time: normalizeTime(match[1], match[2] || "00"), text: [match[3]], invalidTime: !normalizeTime(match[1], match[2] || "00") });
-    else if (starts.length) starts.at(-1).text.push(line);
-  });
-  return starts.filter(entry => entry.time && entry.text.join(" ").trim() && !/\b(istirahat|makan siang|break)\b/i.test(entry.text.join(" ")))
-    .map((entry, index) => {
-      const raw = entry.text.join(" ").replace(/\s+/g, " ").trim();
-      const parts = raw.split(/[|/]/).map(part => part.trim()).filter(Boolean);
-      const phoneMatch = raw.match(/(?:\+?62|0)\s?\d[\d\s().-]{7,}/);
-      const phone = phoneMatch ? normalizePhone(phoneMatch[0]) : "";
-      const customer = (parts[0] || raw).replace(phoneMatch?.[0] || "", "").replace(/[,:-]+$/, "").trim();
-      const serviceMatch = raw.match(/\b(cleaning|repair|install|complain|maintenance)\b/i);
-      const service = serviceMatch ? serviceMatch[1][0].toUpperCase() + serviceMatch[1].slice(1).toLowerCase() : "Cleaning";
-      const unitMatch = raw.match(/(?:^|\D)(\d{1,2})\s*(?:unit\s*ac|ac|unit)\b/i);
-      const address = parts.slice(1).filter(part => !/(cleaning|repair|install|complain|maintenance)/i.test(part) && !/(?:\+?62|0)\s?\d[\d\s().-]{7,}/.test(part)).join(" / ");
-      const requestId = crypto.randomUUID();
-      return { id: `${group.id}-${index}-${textHash(raw)}`, groupId: group.id, requestId, date, time: entry.time, time_end: estimatedEnd(entry.time, service, Number(unitMatch?.[1]) || 1), team_slot: "", groupName: group.name, customer, phone, address, service, units: Number(unitMatch?.[1]) || 1, notes: raw, raw, orderId: null };
-    });
-}
 function cardDraftEntries(group, date, day, presets) {
-  return parseGroup(group, date).map((entry, index) => ({
+  return parseScheduleNoteGroup(group, date).map((entry, index) => ({
     ...scheduleNoteDraftForGroup(entry, group, day.syncRows?.[entry.id], presets),
     orderId: group.planningOrderIds?.[index] || null,
   }));
@@ -326,7 +291,7 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
     const visibleGroups = focusGroupId ? groups.filter(group => group.id === focusGroupId) : groups;
     const dayState = week[date] || emptyDay(date);
     const syncRows = { ...(dayState.syncRows || {}) };
-    const entries = visibleGroups.flatMap(group => parseGroup(group, date).map((entry, entryIndex) => {
+    const entries = visibleGroups.flatMap(group => parseScheduleNoteGroup(group, date).map((entry, entryIndex) => {
       let prior = syncRows[entry.id] || {};
       // Older browser-only previews used PREVIEW-* IDs. They were never Planning Orders.
       if (prior.preview || String(prior.orderId || "").startsWith("PREVIEW-")) {
@@ -489,7 +454,7 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
     <div className="week-planner-days">
       {days.map((item, index) => {
         const day = week[item.date] || emptyDay(item.date);
-        const allEntries = (day.groups || []).flatMap(group => parseGroup(group, item.date).map((entry, entryIndex) => ({ ...entry, orderId: group.planningOrderIds?.[entryIndex] || null })));
+        const allEntries = (day.groups || []).flatMap(group => parseScheduleNoteGroup(group, item.date).map((entry, entryIndex) => ({ ...entry, orderId: group.planningOrderIds?.[entryIndex] || null })));
         const synced = allEntries.filter(entry => entry.orderId).length;
         const whatsappJobs = ordersData.filter(order => order.date === item.date && order.source === "whatsapp" && !["CANCELLED", "COMPLETED", "PAID"].includes(order.status)).length;
         return <section className="week-planner-day" key={item.date}>
@@ -506,7 +471,7 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
               </div>
             </div>
             <textarea value={group.text} disabled={isConfirmed} onChange={event => updateDay(item.date, current => ({ ...current, groups: current.groups.map(row => row.id === group.id ? { ...row, text: event.target.value } : row) }))} placeholder={`Jam 9: nama pelanggan / WhatsApp / layanan dan detail / alamat\nJam 12: istirahat\n\nTulis catatan panjang untuk ${group.name || "tim ini"}…`} rows={8} aria-label={`Catatan ${DAYS[index]} untuk ${group.name}`} />
-            {groupEntries.length > 0 && <div className="week-planner-draft-jobs"><strong>Hasil pratinjau · {group.name}</strong><small>Koreksi popup tersimpan di browser ini; catatan asli tetap utuh.</small>{groupEntries.map((entry, entryIndex) => <div className="week-planner-draft-job" key={entry.id}><span>Job {entryIndex + 1} · {entry.time} · {entry.customer || "Nama belum lengkap"}</span><small>{entry.service} · {entry.units} unit · {entry.phone || "WA belum lengkap"} · {entry.address || "Alamat belum lengkap"}{entry.team_slot ? ` · ${entry.team_slot}` : ""}{entry.teknisi ? ` · ${entry.teknisi}` : ""}</small>{entry.orderId && <em>✓ {entry.orderId}</em>}</div>)}</div>}
+            {groupEntries.length > 0 && <div className="week-planner-draft-jobs"><strong>Hasil pratinjau · {group.name}</strong><small>Koreksi popup tersimpan di browser ini; catatan asli tetap utuh.</small>{groupEntries.map((entry, entryIndex) => <div className="week-planner-draft-job" key={entry.id}><span>Job {entryIndex + 1} · {entry.time} · {entry.customer || "Nama belum lengkap"}</span><small>{entry.service} · {entry.units} unit · {entry.phone || "WA belum lengkap"} · {entry.address || "Alamat belum lengkap"}{entry.team_slot ? ` · ${entry.team_slot}` : ""}{entry.teknisi ? ` · ${entry.teknisi}` : ""}</small>{!entry.orderId && scheduleNoteJobErrors(entry).length > 0 && <small className="week-planner-job-review">⚠ Perlu dilengkapi sebelum ON</small>}{entry.orderId && <em>✓ {entry.orderId}</em>}</div>)}</div>}
             <div className="week-planner-group-foot"><span>{group.text.length.toLocaleString("id-ID")} karakter · {groupEntries.length} job terdeteksi</span>{isConfirmed && <span className="week-planner-synced">✓ {group.planningOrderIds.length} Planning Order dibuat</span>}</div>
             {isConfirmed && <button className="week-planner-open-planning" onClick={onOpenPlanning}>Buka Planning Order →</button>}
           </article>; })}<button className="week-planner-add-team" onClick={() => addTeam(item.date)}>＋ Tambah grup tim</button></div>
@@ -537,8 +502,10 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
                 <label>Pelanggan<input value={entry.customer} onChange={event => updatePreview(entry.id, { customer: event.target.value })}/></label>
                 <label>WhatsApp<input value={entry.phone} onChange={event => updatePreview(entry.id, { phone: event.target.value })} placeholder="628…"/></label>
                 <label>Alamat<input value={entry.address} onChange={event => updatePreview(entry.id, { address: event.target.value })}/></label>
-                <label>Layanan<select value={entry.service} onChange={event => updatePreview(entry.id, { service: event.target.value, time_end: estimatedEnd(entry.time, event.target.value, entry.units) })}><option>Cleaning</option><option>Repair</option><option>Install</option><option>Complain</option><option>Maintenance</option></select></label>
-                <label>Unit<input type="number" min="1" max="100" value={entry.units} onChange={event => updatePreview(entry.id, { units: Number(event.target.value), time_end: estimatedEnd(entry.time, entry.service, Number(event.target.value)) })}/></label>
+                <label>Layanan<select value={entry.service} onChange={event => updatePreview(entry.id, { service: event.target.value, serviceReviewRequired: false, time_end: estimatedEnd(entry.time, event.target.value, entry.units) })}><option>Cleaning</option><option>Repair</option><option>Install</option><option>Complain</option><option>Maintenance</option></select></label>
+                <label>Unit<input type="number" min="1" max="100" value={entry.units} onChange={event => updatePreview(entry.id, { units: Number(event.target.value), unitsReviewRequired: false, time_end: estimatedEnd(entry.time, entry.service, Number(event.target.value)) })}/></label>
+                {entry.serviceReviewRequired && <button type="button" className="week-sync-review-value" onClick={() => updatePreview(entry.id, { serviceReviewRequired: false })}>Periksa layanan lalu setujui: {entry.service}</button>}
+                {entry.unitsReviewRequired && <button type="button" className="week-sync-review-value" onClick={() => updatePreview(entry.id, { unitsReviewRequired: false })}>Periksa jumlah lalu setujui: {entry.units} unit</button>}
                 <label>Tim Planning<select value={entry.team_slot} onChange={event => updatePreview(entry.id, { team_slot: event.target.value, teknisi: scheduleNoteTeamPreset(event.target.value, teamPresets)?.teknisi?.trim() || "" })}><option value="">Pilih tim</option>{teamSlots.map(slot => <option key={slot}>{slot}</option>)}</select></label>
                 <label>Teknisi <small>default dari Team Preset; bisa dikoreksi</small><select value={entry.teknisi} onChange={event => updatePreview(entry.id, { teknisi: event.target.value })}><option value="">Pilih teknisi</option>{technicians.map(name => <option key={name}>{name}</option>)}</select></label>
               </div>}

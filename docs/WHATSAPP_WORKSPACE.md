@@ -39,6 +39,15 @@ adalah isian awal; penugasan sebenarnya masih dapat dirapikan di Planning Order.
 Tim tanpa teknisi preset ditandai agar dilengkapi sebelum konfirmasi. Perubahan
 ini masih di branch preview lokal, belum menjadi bukti perilaku produksi.
 
+Simulasi lokal catatan 30 November 2026: parser menerima `jam 8.40` dan jam
+siang singkat dalam urutan harian (`jam 2` → 14.00), melewatkan istirahat,
+mempertahankan instruksi lengkap di catatan order, dan menahan konfirmasi bila
+layanan atau jumlah unit masih tafsir sementara. Nama anggota tambahan dalam
+judul tim ikut disimpan di catatan order; hanya satu teknisi utama berasal dari
+Team Preset. Penugasan anggota lain harus dirapikan di Planning Order. Contoh
+pelanggan dan nomor untuk simulasi ada di `nov30.local.json` yang diabaikan Git;
+file tersebut tidak menjadi bagian rilis.
+
 Pemeriksaan metadata baca-saja VPS pada 1 Desember menemukan tabel catatan,
 RPC autosave, RPC konfirmasi, serta kolom tautan Planning Order sudah tersedia;
 tabel berisi empat grup. Pemeriksaan ini tidak membaca isi catatan atau membuat
