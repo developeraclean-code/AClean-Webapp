@@ -24,7 +24,8 @@ function noteService(raw) {
   if (/\b(?:service|servis)\s+(?:cleaning|cuci)\b/i.test(raw)) return { service: "Cleaning", review: false };
   if (/\b(?:pcb|pergantian|ganti|test\s*press|drain|repair)\b/i.test(raw)) return { service: "Repair", review: false };
   if (/\b(?:pemasangan|instal(?:l)?|pasang\s+\d+\s*(?:unit\s*)?ac)\b/i.test(raw)) return { service: "Install", review: false };
-  if (/\b(?:service|servis|maintenance)\b/i.test(raw)) return { service: "Maintenance", review: !/\bmaintenance\b/i.test(raw) };
+  if (/\bmaintenance\b/i.test(raw)) return { service: "Maintenance", review: false };
+  if (/\b(?:service|servis)\b/i.test(raw)) return { service: "Cleaning", review: false };
   if (/\b(?:cleaning|cuci)\b/i.test(raw)) return { service: "Cleaning", review: false };
   return { service: "Cleaning", review: true };
 }

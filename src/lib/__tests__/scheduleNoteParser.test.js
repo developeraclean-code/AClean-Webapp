@@ -10,8 +10,17 @@ describe("pembacaan catatan jadwal harian", () => {
     const jobs = parseScheduleNoteGroup(group, "2026-11-30");
     expect(jobs.map(job => job.time)).toEqual(["08:40", "12:00", "15:00"]);
     expect(jobs.map(job => job.units)).toEqual([3, 3, 2]);
-    expect(jobs.every(job => job.service === "Maintenance" && job.serviceReviewRequired)).toBe(true);
+    expect(jobs.every(job => job.service === "Cleaning" && !job.serviceReviewRequired)).toBe(true);
     expect(scheduleNoteTeamPreset(group.name, [{ slot: "Team 06", teknisi: "Fikri" }])?.teknisi).toBe("Fikri");
+  });
+
+  it("memakai Cleaning untuk service biasa dan mengikuti keterangan yang jelas", () => {
+    const group = {
+      id: "team-1", name: "Team 1",
+      text: "Jam 9: Ibu Satu 628111111111 / service 1 AC / Blok A No. 1\nJam 10: Ibu Dua 628222222222 / Complain AC bocor / Blok B No. 2\nJam 11: Ibu Tiga 628333333333 / pemasangan 1 unit AC / Blok C No. 3\nJam 12: Ibu Empat 628444444444 / maintenance 1 unit AC / Blok D No. 4",
+    };
+    expect(parseScheduleNoteGroup(group, "2026-11-30").map(job => job.service))
+      .toEqual(["Cleaning", "Complain", "Install", "Maintenance"]);
   });
 
   it("menjaga nomor kedua dan instruksi dalam catatan tanpa mencampurnya ke alamat", () => {

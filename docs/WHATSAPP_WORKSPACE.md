@@ -42,7 +42,9 @@ ini masih di branch preview lokal, belum menjadi bukti perilaku produksi.
 Simulasi lokal catatan 30 November 2026: parser menerima `jam 8.40` dan jam
 siang singkat dalam urutan harian (`jam 2` → 14.00), melewatkan istirahat,
 mempertahankan instruksi lengkap di catatan order, dan menahan konfirmasi bila
-layanan atau jumlah unit masih tafsir sementara. Nama anggota tambahan dalam
+layanan tanpa petunjuk jelas atau jumlah unit belum disebut. `Service`/`servis`
+biasa memakai Cleaning sebagai awal; Complain, pemasangan, Repair, dan
+Maintenance dipilih bila keterangannya jelas. Nama anggota tambahan dalam
 judul tim ikut disimpan di catatan order; hanya satu teknisi utama berasal dari
 Team Preset. Penugasan anggota lain harus dirapikan di Planning Order. Contoh
 pelanggan dan nomor untuk simulasi ada di `nov30.local.json` yang diabaikan Git;
