@@ -41,16 +41,30 @@ Kode menu/sinkronisasi masuk GitHub `main` pada `ca278461d8783c8dc84b5b7369f126c
 Pada 1 Desember, `/api/health` produksi melaporkan build `ca27846`; tampilan
 akun Owner/Admin yang sudah login belum diaudit ulang secara independen.
 
-Iterasi lokal berikutnya menambah sakelar ON/OFF **per tim dan per browser**,
-pratinjau/konfirmasi setiap tim, serta pembacaan Planning Order pada tanggal
+Iterasi lokal berikutnya menambah tombol **Pratinjau tim** di samping sakelar
+ON/OFF per tim. Koreksi di popup langsung muncul di bagian **Hasil pratinjau**
+pada kartu tim dan bertahan setelah reload lokal; catatan bebas asli tetap utuh.
+Jika catatan bebas untuk job yang sama diubah, pratinjau dihitung ulang dari
+teks itu. Koreksi popup saat ini hanya tersimpan di browser sampai order dibuat.
+
+Dalam **preview simulasi**, tim baru OFF; klik ON membuka pratinjau, dan ON
+baru menyala setelah konfirmasi membuat order PENDING. Klik OFF membuka
+konfirmasi pencabutan; hanya order PENDING tanpa aktivitas, pengiriman, atau
+invoice yang dapat dibatalkan dari Planning Order aktif. Order yang sudah
+diproses harus ditangani melalui Planning Order. Pembatalan simulasi mempertahankan
+riwayat, bukan menghapus order. Konfirmasi setiap tim berdiri sendiri.
+Pratinjau membaca Planning Order pada tanggal
 tersebut saat pratinjau dibuka dan tepat sebelum konfirmasi. Kecocokan nomor WA,
 tanggal, jam, layanan, dan unit menahan konfirmasi; order lain pada nomor WA dan
 tanggal yang sama meminta tinjauan dan centang manual. Jika pembacaan gagal atau
 melebihi 1.000 order pada satu tanggal, konfirmasi ditahan. Pemeriksaan ini
 mengurangi duplikasi dari antarmuka, tetapi belum menjadi batasan unik database
-lintas semua jalur pembuatan order. Sakelar tidak mengubah catatan bersama.
-Preview aman dengan data simulasi berada di `/preview/schedule-notes/index.html`.
-Iterasi ini masih lokal; belum didorong atau diterapkan ke produksi.
+lintas semua jalur pembuatan order. Preview aman dengan data simulasi berada di
+`/preview/schedule-notes/index.html`. Integrasi OFF ke database nyata **belum**
+dibuat: RPC konfirmasi saat ini membuat order berstatus CONFIRMED dan mengunci
+catatan tim, sehingga dibutuhkan migrasi dan audit dependensi sebelum perilaku
+OFF dapat dirilis. Iterasi ini masih lokal; belum didorong atau diterapkan ke
+produksi.
 
 ## Lima peningkatan operasional
 

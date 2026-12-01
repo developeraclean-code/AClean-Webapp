@@ -103,6 +103,7 @@ const supabase = {
 function App() {
   const [page, setPage] = useState("notes");
   const [orders, setOrders] = useState(readOrders);
+  const [showCancelled, setShowCancelled] = useState(false);
   const [notice, setNotice] = useState("");
   const [incomingNote, setIncomingNote] = useState(null);
   const technicians = useMemo(() => [{ name: "Andi (simulasi)", role: "Teknisi", active: true }, { name: "Budi (simulasi)", role: "Teknisi", active: true }], []);
@@ -113,7 +114,7 @@ function App() {
     if (prior.planning_order_ids?.length) {
       return { note: copy(prior), orders: orders.filter(order => prior.planning_order_ids.includes(order.id)), alreadyConfirmed: true };
     }
-    const created = jobs.map((job, index) => ({ ...job, id: `DEMO-PLAN-${Date.now()}-${index + 1}`, status: "PENDING" }));
+    const created = jobs.map((job, index) => ({ ...job, id: `DEMO-PLAN-${Date.now()}-${index + 1}`, status: "PENDING", dispatch: false, invoice_id: null, has_activity: false }));
     const note = { ...prior, version: prior.version + 1, planning_order_ids: created.map(order => order.id), planning_synced_at: new Date().toISOString(), updated_by: "Preview", updated_at: new Date().toISOString() };
     rows.set(groupId, note);
     persist();
@@ -125,11 +126,45 @@ function App() {
     });
     return { note: copy(note), orders: created, alreadyConfirmed: false };
   };
+  const withdrawTeam = async (date, groupId, expectedVersion) => {
+    const prior = rows.get(groupId);
+    if (!prior || prior.day_date !== date || prior.version !== expectedVersion) throw new Error("Catatan berubah. Muat ulang sebelum OFF.");
+    const ids = prior.planning_order_ids || [];
+    if (!ids.length) return { note: copy(prior), orders: [], alreadyWithdrawn: true };
+    const linked = ids.map(id => previewOrders.get(id));
+    if (linked.some(order => !order || order.status !== "PENDING" || order.dispatch || order.invoice_id || order.has_activity)) {
+      throw new Error("Ada order yang sudah diproses. Batalkan melalui Planning Order.");
+    }
+    const cancelled = linked.map(order => ({ ...order, status: "CANCELLED", cancellation_reason: "OFF dari Papan Catatan", cancelled_at: new Date().toISOString() }));
+    cancelled.forEach(order => previewOrders.set(order.id, order));
+    const note = { ...prior, version: prior.version + 1, planning_order_ids: [], planning_synced_at: null, updated_by: "Preview", updated_at: new Date().toISOString() };
+    rows.set(groupId, note);
+    persist();
+    setOrders(current => {
+      const cancelledById = new Map(cancelled.map(order => [order.id, order]));
+      const next = current.map(order => cancelledById.get(order.id) || order);
+      localStorage.setItem(ORDER_KEY, JSON.stringify(next));
+      return next;
+    });
+    return { note: copy(note), orders: cancelled, alreadyWithdrawn: false };
+  };
+  const markProcessed = id => {
+    const order = previewOrders.get(id);
+    if (!order || order.status !== "PENDING") return;
+    const changed = { ...order, status: "CONFIRMED", has_activity: true };
+    previewOrders.set(id, changed);
+    setOrders(current => {
+      const next = current.map(row => row.id === id ? changed : row);
+      localStorage.setItem(ORDER_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+  const visibleOrders = orders.filter(order => showCancelled || order.status !== "CANCELLED");
 
   return <div className="notes-demo">
     <aside className="notes-demo-sidebar">
       <strong>⬡ AClean <small>PREVIEW LOKAL</small></strong>
-      <button onClick={() => setPage("planning")} className={page === "planning" ? "active" : ""}>📌 Planning Order <span>{orders.length}</span></button>
+      <button onClick={() => setPage("planning")} className={page === "planning" ? "active" : ""}>📌 Planning Order <span>{orders.filter(order => order.status !== "CANCELLED").length}</span></button>
       <button onClick={() => setPage("notes")} className={page === "notes" ? "active" : ""}>🗒️ Papan Catatan</button>
       <p>Data simulasi tersimpan hanya di browser ini. Tidak terhubung ke Supabase produksi.</p>
     </aside>
@@ -143,9 +178,10 @@ function App() {
         currentUser={{ id: "preview-owner", name: "Owner Simulasi", role: "Owner" }}
         TODAY={TODAY} ordersData={orders} teknisiData={technicians}
         incomingNote={incomingNote} onIncomingConsumed={() => setIncomingNote(null)}
-        onConfirmTeam={confirmTeam} onOpenPlanning={() => setPage("planning")}
+        onConfirmTeam={confirmTeam} onWithdrawTeam={withdrawTeam} approvalMode
+        onOpenPlanning={() => setPage("planning")}
         showNotif={setNotice} supabase={supabase}
-      /> : <main className="notes-demo-planning"><h1>📌 Planning Order</h1><p>Hasil konfirmasi dari Papan Catatan muncul di sini sebagai simulasi.</p>{orders.length ? orders.map(order => <article key={order.id}><strong>{order.customer}</strong><span>{order.date} · {order.time} · {order.team_slot} · {order.service}</span><small>{order.id}</small></article>) : <div className="notes-demo-empty">Belum ada job. Buka Papan Catatan, tinjau satu tim, lalu konfirmasi.</div>}</main>}
+      /> : <main className="notes-demo-planning"><h1>📌 Planning Order</h1><p>Hasil konfirmasi dari Papan Catatan muncul di sini sebagai simulasi. OFF membatalkan order PENDING dari daftar aktif dan menyimpan riwayatnya.</p><button onClick={() => setShowCancelled(value => !value)}>{showCancelled ? "Sembunyikan riwayat batal" : "Tampilkan riwayat batal"}</button>{visibleOrders.length ? visibleOrders.map(order => <article key={order.id}><strong>{order.customer}</strong><span>{order.date} · {order.time} · {order.team_slot} · {order.service} · {order.status}</span><small>{order.id}</small>{order.id.startsWith("DEMO-PLAN-") && order.status === "PENDING" && <button onClick={() => markProcessed(order.id)}>Simulasikan order diproses</button>}</article>) : <div className="notes-demo-empty">Belum ada job aktif. Buka Papan Catatan, tinjau satu tim, lalu konfirmasi.</div>}</main>}
     </div>
   </div>;
 }
