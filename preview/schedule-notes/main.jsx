@@ -63,7 +63,7 @@ function query(table) {
   let maxRows = Infinity;
   const response = () => {
     const source = table === "team_presets"
-      ? [{ slot: "Team 1", sort_order: 0 }, { slot: "Team 2", sort_order: 1 }]
+      ? [{ slot: "Team 01", teknisi: "Andi (simulasi)", sort_order: 0 }, { slot: "Team 02", teknisi: "Budi (simulasi)", sort_order: 1 }, { slot: "Team 03", teknisi: "Cici (simulasi)", sort_order: 2 }]
       : table === "schedule_note_blocks" ? [...rows.values()]
         : table === "orders" ? [...previewOrders.values()] : [];
     return { data: source.filter(row => filters.every(([column, value]) => row[column] === value)).slice(0, maxRows).map(copy), error: null };
@@ -106,7 +106,7 @@ function App() {
   const [showCancelled, setShowCancelled] = useState(false);
   const [notice, setNotice] = useState("");
   const [incomingNote, setIncomingNote] = useState(null);
-  const technicians = useMemo(() => [{ name: "Andi (simulasi)", role: "Teknisi", active: true }, { name: "Budi (simulasi)", role: "Teknisi", active: true }], []);
+  const technicians = useMemo(() => [{ name: "Andi (simulasi)", role: "Teknisi", active: true }, { name: "Budi (simulasi)", role: "Teknisi", active: true }, { name: "Cici (simulasi)", role: "Teknisi", active: true }], []);
 
   const confirmTeam = async (date, groupId, expectedVersion, jobs) => {
     const prior = rows.get(groupId);

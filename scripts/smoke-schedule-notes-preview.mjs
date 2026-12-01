@@ -12,10 +12,12 @@ try {
   const team1 = page.getByRole('switch', { name: 'Status Planning Order Team 1 Senin' });
   const team2 = page.getByRole('switch', { name: 'Status Planning Order Team 2 Senin' });
   if (await team1.getAttribute('aria-checked') !== 'false' || await team2.getAttribute('aria-checked') !== 'false') throw new Error('Tim baru harus OFF sampai dikonfirmasi');
+  await page.getByText('Teknisi default · Andi (simulasi)').first().waitFor();
+  await page.getByText('Teknisi default · Budi (simulasi)').first().waitFor();
 
   await team1.click();
   await page.getByRole('dialog', { name: /Senin/ }).waitFor();
-  await page.getByLabel('Teknisi').first().selectOption('Andi (simulasi)');
+  if (await page.getByLabel('Teknisi').first().inputValue() !== 'Andi (simulasi)') throw new Error('Team 1 tidak memakai teknisi preset');
   await page.getByRole('button', { name: 'Konfirmasi & ON 1 job' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Tutup' }).last().click();
   if (await team1.getAttribute('aria-checked') !== 'true') throw new Error('Team 1 tidak menjadi ON sesudah konfirmasi');
@@ -30,7 +32,7 @@ try {
   await page.getByText(/Jl. Mawar No. 9, Jakarta/).first().waitFor();
   await team2.click();
   if (await page.getByLabel('Alamat').first().inputValue() !== 'Jl. Mawar No. 9, Jakarta') throw new Error('Koreksi popup tidak bertahan pada kartu');
-  await page.getByLabel('Teknisi').first().selectOption('Budi (simulasi)');
+  if (await page.getByLabel('Teknisi').first().inputValue() !== 'Budi (simulasi)') throw new Error('Team 2 tidak memakai teknisi preset');
   await page.getByText(/Nomor WA dan tanggal sama:/).waitFor();
   const confirmTeam2 = page.getByRole('button', { name: 'Konfirmasi & ON 1 job' });
   if (!await confirmTeam2.isDisabled()) throw new Error('Order terkait belum diperiksa tetapi ON bisa dijalankan');
@@ -43,6 +45,12 @@ try {
   await page.getByRole('dialog', { name: /Cabut Team 2/ }).waitFor();
   await page.getByRole('button', { name: 'Cabut order & jadikan OFF' }).click();
   if (await team2.getAttribute('aria-checked') !== 'false') throw new Error('Team 2 tidak kembali OFF');
+  await page.getByRole('button', { name: '＋ Tambah grup tim' }).first().click();
+  await page.getByText('Teknisi default · Cici (simulasi)').first().waitFor();
+  await page.getByLabel('Catatan Senin untuk Team 3').fill('Jam 15: Pak Deni / 6281234567894 / Repair 1 unit / Jl. Sawo No. 6, Jakarta');
+  await page.getByRole('button', { name: 'Pratinjau Team 3 Senin untuk cek Planning Order' }).click();
+  if (await page.getByLabel('Teknisi').first().inputValue() !== 'Cici (simulasi)') throw new Error('Team 3 tidak memakai teknisi preset');
+  await page.getByRole('dialog').getByRole('button', { name: 'Tutup' }).last().click();
   await page.getByRole('button', { name: /Planning Order/ }).first().click();
   await page.getByText('Ibu Nadia', { exact: true }).waitFor();
   if (await page.getByText('Ibu Rina', { exact: true }).count() !== 1) throw new Error('Order Team 2 masih tampil di Planning Order aktif');
@@ -70,7 +78,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Pratinjau Team 2 Senin untuk cek Planning Order' }).waitFor();
   if (pageErrors.length) throw new Error(`Kesalahan browser: ${pageErrors.join('; ')}`);
-  console.log('PASS: koreksi kartu↔popup, ON per tim, OFF PENDING, blokir OFF setelah aktivitas, cek duplikat, riwayat, dan mobile.');
+  console.log('PASS: preset teknisi Team 1–3, koreksi kartu↔popup, ON per tim, OFF PENDING, blokir OFF setelah aktivitas, cek duplikat, riwayat, dan mobile.');
 } finally {
   await browser.close();
 }

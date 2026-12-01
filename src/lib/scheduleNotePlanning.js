@@ -3,6 +3,27 @@ import { normalizePhone } from "./phone.js";
 const SERVICES = new Set(["Cleaning", "Repair", "Install", "Complain", "Maintenance"]);
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
+export function scheduleNoteTeamPreset(groupName, presets = []) {
+  const name = String(groupName || "").trim();
+  const exact = presets.find(preset => String(preset.slot || "").trim().toLowerCase() === name.toLowerCase());
+  if (exact) return exact;
+  const number = name.match(/^(?:team|tim)\s*0*(\d+)$/i)?.[1];
+  if (!number) return null;
+  return presets.find(preset => String(preset.slot || "").trim().match(/^(?:team|tim)\s*0*(\d+)$/i)?.[1] === number) || null;
+}
+
+export function scheduleNoteDraftForGroup(entry, group, prior = {}, presets = []) {
+  const preset = scheduleNoteTeamPreset(group.name, presets);
+  const teamSlot = prior.team_slot ?? preset?.slot ?? "";
+  const selectedPreset = scheduleNoteTeamPreset(teamSlot, presets);
+  return {
+    ...entry,
+    ...prior,
+    team_slot: teamSlot,
+    teknisi: prior.teknisi ?? selectedPreset?.teknisi?.trim() ?? "",
+  };
+}
+
 export function scheduleNoteJobErrors(job) {
   const errors = [];
   if (String(job?.customer || "").trim().length < 2) errors.push("Nama pelanggan belum lengkap");

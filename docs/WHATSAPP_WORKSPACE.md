@@ -31,6 +31,14 @@ yang sudah tercatat agar tidak membuat order ganda.
 Pilihan tim dibaca dari `team_presets`, termasuk tim yang belum memiliki order,
 serta slot historis yang masih muncul pada order yang dimuat.
 
+Perubahan lokal 1 Desember: kartu Team 1, Team 2, dan seterusnya menampilkan
+teknisi default dari `team_presets`. Pratinjau job mengisi teknisi tersebut
+berdasarkan slot tim; koreksi manual pada popup tetap tersimpan untuk job itu.
+Saat slot diganti di popup, teknisi mengikuti preset slot yang baru. Nama ini
+adalah isian awal; penugasan sebenarnya masih dapat dirapikan di Planning Order.
+Tim tanpa teknisi preset ditandai agar dilengkapi sebelum konfirmasi. Perubahan
+ini masih di branch preview lokal, belum menjadi bukti perilaku produksi.
+
 Pemeriksaan metadata baca-saja VPS pada 1 Desember menemukan tabel catatan,
 RPC autosave, RPC konfirmasi, serta kolom tautan Planning Order sudah tersedia;
 tabel berisi empat grup. Pemeriksaan ini tidak membaca isi catatan atau membuat

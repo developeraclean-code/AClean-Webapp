@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { planningWeek, estimatedEnd } from "../lib/teamPlanning.js";
 import { normalizePhone } from "../lib/phone.js";
-import { findScheduleNoteOrderMatches, scheduleNoteJobErrors } from "../lib/scheduleNotePlanning.js";
+import { findScheduleNoteOrderMatches, scheduleNoteDraftForGroup, scheduleNoteJobErrors, scheduleNoteTeamPreset } from "../lib/scheduleNotePlanning.js";
 import "./ScheduleNotesView.css";
 
 const STORE_PREFIX = "aclean_week_planner_v1:";
@@ -71,10 +71,9 @@ function parseGroup(group, date) {
       return { id: `${group.id}-${index}-${textHash(raw)}`, groupId: group.id, requestId, date, time: entry.time, time_end: estimatedEnd(entry.time, service, Number(unitMatch?.[1]) || 1), team_slot: "", groupName: group.name, customer, phone, address, service, units: Number(unitMatch?.[1]) || 1, notes: raw, raw, orderId: null };
     });
 }
-function cardDraftEntries(group, date, day) {
+function cardDraftEntries(group, date, day, presets) {
   return parseGroup(group, date).map((entry, index) => ({
-    ...entry,
-    ...(day.syncRows?.[entry.id] || {}),
+    ...scheduleNoteDraftForGroup(entry, group, day.syncRows?.[entry.id], presets),
     orderId: group.planningOrderIds?.[index] || null,
   }));
 }
@@ -101,7 +100,7 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
   const [incomingTime, setIncomingTime] = useState("09:00");
   const [cloudState, setCloudState] = useState("loading");
   const [cloudHint, setCloudHint] = useState("");
-  const [presetSlots, setPresetSlots] = useState([]);
+  const [teamPresets, setTeamPresets] = useState([]);
   const [teamLoadError, setTeamLoadError] = useState("");
   const [remoteChange, setRemoteChange] = useState(null);
   const activeRemoteChange = useRef(null);
@@ -130,10 +129,13 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
   const weekStart = days[0]?.date;
   const week = book.weeks[weekStart] || {};
   const teamSlots = useMemo(() => [...new Set([
-    ...presetSlots,
+    ...teamPresets.map(preset => preset.slot).filter(Boolean),
     ...ordersData.map(order => order.team_slot).filter(Boolean),
-  ])], [presetSlots, ordersData]);
-  const technicians = useMemo(() => [...new Set(teknisiData.filter(person => person.role === "Teknisi" && person.active !== false).map(person => person.name).filter(Boolean))], [teknisiData]);
+  ])], [teamPresets, ordersData]);
+  const technicians = useMemo(() => [...new Set([
+    ...teknisiData.filter(person => person.role === "Teknisi" && person.active !== false).map(person => person.name),
+    ...teamPresets.map(preset => preset.teknisi),
+  ].filter(Boolean))], [teknisiData, teamPresets]);
   const syncEnabled = groupId => approvalMode
     ? Object.values(week).some(day => day.groups?.some(group => group.id === groupId && group.planningOrderIds?.length > 0))
     : syncPrefs[groupId] !== false;
@@ -151,12 +153,12 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
   useEffect(() => {
     if (!supabase) return undefined;
     let cancelled = false;
-    supabase.from("team_presets").select("slot").order("sort_order")
+    supabase.from("team_presets").select("slot,teknisi").order("sort_order")
       .then(({ data, error }) => {
         if (cancelled) return;
         if (error) { setTeamLoadError("Daftar tim belum dapat dimuat. Coba buka ulang Papan Catatan."); return; }
         setTeamLoadError("");
-        setPresetSlots((data || []).map(row => row.slot).filter(Boolean));
+        setTeamPresets((data || []).filter(row => row.slot));
       });
     return () => { cancelled = true; };
   }, [supabase]);
@@ -332,9 +334,7 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
         prior = {};
       }
       if (!prior.requestId) syncRows[entry.id] = { ...prior, requestId: entry.requestId };
-      const teamMatch = group.name.match(/team\s*0?(\d+)/i);
-      const matchingSlot = teamSlots.find(slot => teamMatch && new RegExp(`team\\s*0?${teamMatch[1]}\\b`, "i").test(slot));
-      return { ...entry, ...prior, orderId: group.planningOrderIds?.[entryIndex] || null, team_slot: prior.team_slot ?? matchingSlot ?? "", teknisi: prior.teknisi || "", helper: prior.helper || "", validation: "" };
+      return { ...scheduleNoteDraftForGroup(entry, group, prior, teamPresets), orderId: group.planningOrderIds?.[entryIndex] || null, helper: prior.helper || "", validation: "" };
     }));
     setBook(prev => ({ ...prev, weeks: { ...prev.weeks, [weekStart]: { ...(prev.weeks[weekStart] || {}), [date]: { ...dayState, syncRows } } } }));
     setSyncDay(date); setSyncFocusGroup(focusGroupId); setSyncPreview(entries);
@@ -495,8 +495,9 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
         return <section className="week-planner-day" key={item.date}>
           <header className="week-planner-day-header"><div className="week-planner-day-heading"><span>{String(index + 1).padStart(2, "0")}</span><div><h2>{DAYS[index]}</h2><small>{labelDate(item.date, { day: "numeric", month: "long", year: "numeric" })}</small></div></div><div className="week-planner-day-tools"><span>{day.groups?.length || 0} tim · {allEntries.length} job terdeteksi{whatsappJobs ? ` · WA ${whatsappJobs}` : ""}{synced ? ` · ${synced} masuk Planning` : ""}</span><button className="week-planner-sync" onClick={() => openSync(item.date)} disabled={!allEntries.length}>⇧ Pratinjau semua tim</button></div></header>
           {whatsappJobs > 0 && <div className="week-planner-wa-jobs">{ordersData.filter(order => order.date === item.date && order.source === "whatsapp" && !["CANCELLED", "COMPLETED", "PAID"].includes(order.status)).map(order => <div key={order.id}><span>WA</span><strong>{order.customer}</strong><small>{order.time || "Jam belum diisi"} · {order.service} · {order.status}</small></div>)}</div>}
-          <div className="week-planner-groups">{(day.groups || []).map((group, groupIndex) => { const groupEntries = cardDraftEntries(group, item.date, day); const isConfirmed = (group.planningOrderIds || []).length > 0; return <article className={`week-planner-group${isConfirmed ? " confirmed" : ""}`} key={group.id}>
+          <div className="week-planner-groups">{(day.groups || []).map((group, groupIndex) => { const groupEntries = cardDraftEntries(group, item.date, day, teamPresets); const groupPreset = scheduleNoteTeamPreset(group.name, teamPresets); const isConfirmed = (group.planningOrderIds || []).length > 0; return <article className={`week-planner-group${isConfirmed ? " confirmed" : ""}`} key={group.id}>
             <div className="week-planner-group-head"><span className="week-planner-team-mark">{groupIndex + 1}</span><input value={group.name} disabled={isConfirmed} onChange={event => updateDay(item.date, current => ({ ...current, groups: current.groups.map(row => row.id === group.id ? { ...row, name: event.target.value } : row) }))} aria-label={`Nama kelompok tim ${DAYS[index]} ${groupIndex + 1}`} placeholder="Nama tim / kategori"/><button aria-label={`Hapus grup ${group.name}`} disabled={isConfirmed} onClick={() => updateDay(item.date, current => ({ ...current, groups: current.groups.filter(row => row.id !== group.id) }))}>×</button></div>
+            <small className="week-planner-preset-technician">Teknisi default · {groupPreset?.teknisi?.trim() || "Belum diatur di Team Preset"}</small>
             <div className="week-planner-group-controls">
               <div className="week-planner-group-control-copy"><strong>Konfirmasi ke Planning Order</strong><small>{approvalMode ? isConfirmed ? "ON: sudah masuk Planning Order" : "OFF: draf, klik ON untuk tinjau" : isConfirmed ? "Tim sudah dikonfirmasi" : syncEnabled(group.id) ? "ON: tombol konfirmasi aktif setelah cek" : "OFF: hanya simpan catatan"}</small></div>
               <div className="week-planner-group-actions">
@@ -538,8 +539,8 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
                 <label>Alamat<input value={entry.address} onChange={event => updatePreview(entry.id, { address: event.target.value })}/></label>
                 <label>Layanan<select value={entry.service} onChange={event => updatePreview(entry.id, { service: event.target.value, time_end: estimatedEnd(entry.time, event.target.value, entry.units) })}><option>Cleaning</option><option>Repair</option><option>Install</option><option>Complain</option><option>Maintenance</option></select></label>
                 <label>Unit<input type="number" min="1" max="100" value={entry.units} onChange={event => updatePreview(entry.id, { units: Number(event.target.value), time_end: estimatedEnd(entry.time, entry.service, Number(event.target.value)) })}/></label>
-                <label>Tim Planning<select value={entry.team_slot} onChange={event => updatePreview(entry.id, { team_slot: event.target.value })}><option value="">Pilih tim</option>{teamSlots.map(slot => <option key={slot}>{slot}</option>)}</select></label>
-                <label>Teknisi<select value={entry.teknisi} onChange={event => updatePreview(entry.id, { teknisi: event.target.value })}><option value="">Pilih teknisi</option>{technicians.map(name => <option key={name}>{name}</option>)}</select></label>
+                <label>Tim Planning<select value={entry.team_slot} onChange={event => updatePreview(entry.id, { team_slot: event.target.value, teknisi: scheduleNoteTeamPreset(event.target.value, teamPresets)?.teknisi?.trim() || "" })}><option value="">Pilih tim</option>{teamSlots.map(slot => <option key={slot}>{slot}</option>)}</select></label>
+                <label>Teknisi <small>default dari Team Preset; bisa dikoreksi</small><select value={entry.teknisi} onChange={event => updatePreview(entry.id, { teknisi: event.target.value })}><option value="">Pilih teknisi</option>{technicians.map(name => <option key={name}>{name}</option>)}</select></label>
               </div>}
               {!entry.orderId && errors.length > 0 && <small className="week-sync-error">{errors.join(" · ")}</small>}
               {!entry.orderId && orderCheck === "ready" && matches.exact.map(order => <div className="week-sync-existing exact" key={order.id}>Sudah ada di Planning Order: <strong>{order.id}</strong> · {order.customer} · {order.time} · {order.status} <button onClick={onOpenPlanning}>Buka Planning Order →</button></div>)}
