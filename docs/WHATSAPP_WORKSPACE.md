@@ -37,8 +37,20 @@ tabel berisi empat grup. Pemeriksaan ini tidak membaca isi catatan atau membuat
 order. Migrasi `250_shared_weekly_schedule_notes.sql` dan
 `253_schedule_note_planning_confirmation.sql` disertakan untuk mereproduksi
 skema pada lingkungan lain; migrasi 253 juga aman terhadap kolom yang sudah ada.
-Kode menu/sinkronisasi belum ada di GitHub `main` sebelum kandidat rilis ini,
-dan belum ada deploy atau mutasi produksi dalam pekerjaan ini.
+Kode menu/sinkronisasi masuk GitHub `main` pada `ca278461d8783c8dc84b5b7369f126c5943d609e`.
+Pada 1 Desember, `/api/health` produksi melaporkan build `ca27846`; tampilan
+akun Owner/Admin yang sudah login belum diaudit ulang secara independen.
+
+Iterasi lokal berikutnya menambah sakelar ON/OFF **per tim dan per browser**,
+pratinjau/konfirmasi setiap tim, serta pembacaan Planning Order pada tanggal
+tersebut saat pratinjau dibuka dan tepat sebelum konfirmasi. Kecocokan nomor WA,
+tanggal, jam, layanan, dan unit menahan konfirmasi; order lain pada nomor WA dan
+tanggal yang sama meminta tinjauan dan centang manual. Jika pembacaan gagal atau
+melebihi 1.000 order pada satu tanggal, konfirmasi ditahan. Pemeriksaan ini
+mengurangi duplikasi dari antarmuka, tetapi belum menjadi batasan unik database
+lintas semua jalur pembuatan order. Sakelar tidak mengubah catatan bersama.
+Preview aman dengan data simulasi berada di `/preview/schedule-notes/index.html`.
+Iterasi ini masih lokal; belum didorong atau diterapkan ke produksi.
 
 ## Lima peningkatan operasional
 

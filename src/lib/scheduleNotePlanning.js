@@ -35,3 +35,18 @@ export function scheduleNoteJobsPayload(jobs) {
     notes: String(job.raw || job.notes || "").trim(),
   }));
 }
+
+export function findScheduleNoteOrderMatches(job, orders = []) {
+  const phone = normalizePhone(job?.phone);
+  if (!phone || !job?.date) return { exact: [], related: [] };
+  const exact = [];
+  const related = [];
+  for (const order of orders) {
+    if (order?.status === "CANCELLED" || order?.date !== job.date || normalizePhone(order.phone) !== phone) continue;
+    const sameJob = String(order.time || "").slice(0, 5) === String(job.time || "").slice(0, 5)
+      && String(order.service || "").toLowerCase() === String(job.service || "").toLowerCase()
+      && Number(order.units) === Number(job.units);
+    (sameJob ? exact : related).push(order);
+  }
+  return { exact, related };
+}

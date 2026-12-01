@@ -25,7 +25,21 @@ const seedRows = [
     version: 1, is_deleted: false, planning_order_ids: [], planning_synced_at: null,
     updated_by: "Preview", updated_at: new Date().toISOString(),
   },
+  {
+    id: `${firstDay}-team-2`, week_start: monday, day_date: firstDay,
+    group_name: "Team 2", sort_order: 1,
+    content: "Jam 13: Ibu Rina / 6281234567893 / Install 1 unit / Jl. Mawar No. 7, Jakarta",
+    version: 1, is_deleted: false, planning_order_ids: [], planning_synced_at: null,
+    updated_by: "Preview", updated_at: new Date().toISOString(),
+  },
 ];
+const seedOrders = [{
+  id: "DEMO-EXISTING-1", customer: "Pak Budi", phone: "6281234567891", date: secondDay,
+  time: "10:00", service: "Repair", units: 1, team_slot: "Team 1", status: "PENDING",
+}, {
+  id: "DEMO-RELATED-1", customer: "Ibu Rina", phone: "6281234567893", date: firstDay,
+  time: "08:00", service: "Repair", units: 1, team_slot: "Team 2", status: "PENDING",
+}];
 
 function readRows() {
   try {
@@ -35,26 +49,30 @@ function readRows() {
 }
 function readOrders() {
   try {
-    const saved = JSON.parse(localStorage.getItem(ORDER_KEY) || "[]");
-    return Array.isArray(saved) ? saved : [];
-  } catch { return []; }
+    const saved = JSON.parse(localStorage.getItem(ORDER_KEY) || "null");
+    return Array.isArray(saved) ? saved : seedOrders;
+  } catch { return seedOrders; }
 }
 const rows = new Map(readRows().map(row => [row.id, row]));
+const previewOrders = new Map(readOrders().map(order => [order.id, order]));
 const persist = () => localStorage.setItem(STORAGE_KEY, JSON.stringify([...rows.values()]));
 const copy = row => structuredClone(row);
 
 function query(table) {
   const filters = [];
+  let maxRows = Infinity;
   const response = () => {
     const source = table === "team_presets"
       ? [{ slot: "Team 1", sort_order: 0 }, { slot: "Team 2", sort_order: 1 }]
-      : table === "schedule_note_blocks" ? [...rows.values()] : [];
-    return { data: source.filter(row => filters.every(([column, value]) => row[column] === value)).map(copy), error: null };
+      : table === "schedule_note_blocks" ? [...rows.values()]
+        : table === "orders" ? [...previewOrders.values()] : [];
+    return { data: source.filter(row => filters.every(([column, value]) => row[column] === value)).slice(0, maxRows).map(copy), error: null };
   };
   const chain = {
     select: () => chain,
     eq: (column, value) => { filters.push([column, value]); return chain; },
     order: () => chain,
+    limit: count => { maxRows = count; return chain; },
     maybeSingle: async () => ({ ...response(), data: response().data[0] || null }),
     then: (resolve, reject) => Promise.resolve(response()).then(resolve, reject),
   };
@@ -99,6 +117,7 @@ function App() {
     const note = { ...prior, version: prior.version + 1, planning_order_ids: created.map(order => order.id), planning_synced_at: new Date().toISOString(), updated_by: "Preview", updated_at: new Date().toISOString() };
     rows.set(groupId, note);
     persist();
+    created.forEach(order => previewOrders.set(order.id, order));
     setOrders(current => {
       const next = [...current, ...created];
       localStorage.setItem(ORDER_KEY, JSON.stringify(next));
@@ -117,7 +136,7 @@ function App() {
     <div className="notes-demo-content">
       <div className="notes-demo-toolbar">
         <span>Owner Simulasi · {page === "notes" ? "Papan Catatan" : "Planning Order"}</span>
-        <div><button onClick={() => { setPage("notes"); setIncomingNote({ customer: "Pelanggan WhatsApp", phone: "6281234567892", body: "Minta cleaning 1 unit di Jl. Kenanga No. 4" }); }}>＋ Contoh pesan WA</button><button onClick={() => { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(ORDER_KEY); localStorage.removeItem("aclean_week_planner_v1:preview-owner"); window.location.reload(); }}>Reset simulasi</button></div>
+        <div><button onClick={() => { setPage("notes"); setIncomingNote({ customer: "Pelanggan WhatsApp", phone: "6281234567892", body: "Minta cleaning 1 unit di Jl. Kenanga No. 4" }); }}>＋ Contoh pesan WA</button><button onClick={() => { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(ORDER_KEY); localStorage.removeItem("aclean_week_planner_v1:preview-owner"); localStorage.removeItem("aclean_week_planner_sync_v1:preview-owner"); window.location.reload(); }}>Reset simulasi</button></div>
       </div>
       {notice && <div className="notes-demo-notice" role="status">{notice}</div>}
       {page === "notes" ? <ScheduleNotesView

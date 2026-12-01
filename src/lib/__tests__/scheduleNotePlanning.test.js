@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scheduleNoteJobErrors, scheduleNoteJobsPayload } from "../scheduleNotePlanning.js";
+import { findScheduleNoteOrderMatches, scheduleNoteJobErrors, scheduleNoteJobsPayload } from "../scheduleNotePlanning.js";
 
 const validJob = {
   customer: "Pelanggan QA", phone: "081234567890", address: "Alamat QA blok A",
@@ -25,5 +25,17 @@ describe("schedule note Planning Order confirmation", () => {
       teknisi: "Teknisi QA", notes: "Job QA",
     });
     expect(payload).not.toHaveProperty("requestId");
+  });
+
+  it("separates an existing job from another visit on the same date", () => {
+    const orders = [
+      { id: "EXACT", phone: "+62 812-3456-7890", date: validJob.date, time: "09:00:00", service: "Cleaning", units: 2, status: "PENDING" },
+      { id: "RELATED", phone: "6281234567890", date: validJob.date, time: "14:00", service: "Repair", units: 1, status: "PENDING" },
+      { id: "CANCELLED", phone: validJob.phone, date: validJob.date, time: "09:00", service: "Cleaning", units: 2, status: "CANCELLED" },
+      { id: "ANOTHER_DAY", phone: validJob.phone, date: "2026-11-24", time: "09:00", service: "Cleaning", units: 2, status: "PENDING" },
+    ];
+    const matches = findScheduleNoteOrderMatches(validJob, orders);
+    expect(matches.exact.map(order => order.id)).toEqual(["EXACT"]);
+    expect(matches.related.map(order => order.id)).toEqual(["RELATED"]);
   });
 });
