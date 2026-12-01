@@ -1,0 +1,134 @@
+import React, { useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { planningWeek } from "../../src/lib/teamPlanning.js";
+import ScheduleNotesView from "../../src/views/ScheduleNotesView.jsx";
+import "./preview.css";
+
+const TODAY = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+const monday = planningWeek(TODAY)[0].date;
+const STORAGE_KEY = "aclean_schedule_notes_preview_rows_v1";
+const ORDER_KEY = "aclean_schedule_notes_preview_orders_v1";
+const firstDay = planningWeek(TODAY)[0].date;
+const secondDay = planningWeek(TODAY)[1].date;
+const seedRows = [
+  {
+    id: `${firstDay}-team-1`, week_start: monday, day_date: firstDay,
+    group_name: "Team 1", sort_order: 0,
+    content: "Jam 9: Ibu Nadia / 6281234567890 / Cleaning 2 unit / Jl. Melati No. 12, Jakarta\nJam 12: istirahat",
+    version: 1, is_deleted: false, planning_order_ids: [], planning_synced_at: null,
+    updated_by: "Preview", updated_at: new Date().toISOString(),
+  },
+  {
+    id: `${secondDay}-team-1`, week_start: monday, day_date: secondDay,
+    group_name: "Team 1", sort_order: 0,
+    content: "Jam 10: Pak Budi / 6281234567891 / Repair 1 unit / Jl. Anggrek No. 8, Jakarta",
+    version: 1, is_deleted: false, planning_order_ids: [], planning_synced_at: null,
+    updated_by: "Preview", updated_at: new Date().toISOString(),
+  },
+];
+
+function readRows() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    return Array.isArray(saved) ? saved : seedRows;
+  } catch { return seedRows; }
+}
+function readOrders() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ORDER_KEY) || "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch { return []; }
+}
+const rows = new Map(readRows().map(row => [row.id, row]));
+const persist = () => localStorage.setItem(STORAGE_KEY, JSON.stringify([...rows.values()]));
+const copy = row => structuredClone(row);
+
+function query(table) {
+  const filters = [];
+  const response = () => {
+    const source = table === "team_presets"
+      ? [{ slot: "Team 1", sort_order: 0 }, { slot: "Team 2", sort_order: 1 }]
+      : table === "schedule_note_blocks" ? [...rows.values()] : [];
+    return { data: source.filter(row => filters.every(([column, value]) => row[column] === value)).map(copy), error: null };
+  };
+  const chain = {
+    select: () => chain,
+    eq: (column, value) => { filters.push([column, value]); return chain; },
+    order: () => chain,
+    maybeSingle: async () => ({ ...response(), data: response().data[0] || null }),
+    then: (resolve, reject) => Promise.resolve(response()).then(resolve, reject),
+  };
+  return chain;
+}
+
+const supabase = {
+  from: query,
+  async rpc(name, args) {
+    if (name !== "save_schedule_note_block") return { data: null, error: { message: `RPC ${name} tidak tersedia di preview` } };
+    const previous = rows.get(args.p_id);
+    if ((previous?.version || 0) !== args.p_expected_version) {
+      return { data: null, error: { code: "40001", message: "Versi catatan sudah berubah" } };
+    }
+    const row = {
+      ...previous, id: args.p_id, week_start: args.p_week_start, day_date: args.p_day_date,
+      group_name: args.p_group_name, content: args.p_content, sort_order: args.p_sort_order,
+      version: (previous?.version || 0) + 1, is_deleted: args.p_is_deleted,
+      planning_order_ids: previous?.planning_order_ids || [], planning_synced_at: previous?.planning_synced_at || null,
+      updated_by: "Preview", updated_at: new Date().toISOString(),
+    };
+    rows.set(row.id, row);
+    persist();
+    return { data: { row: copy(row) }, error: null };
+  },
+};
+
+function App() {
+  const [page, setPage] = useState("notes");
+  const [orders, setOrders] = useState(readOrders);
+  const [notice, setNotice] = useState("");
+  const [incomingNote, setIncomingNote] = useState(null);
+  const technicians = useMemo(() => [{ name: "Andi (simulasi)", role: "Teknisi", active: true }, { name: "Budi (simulasi)", role: "Teknisi", active: true }], []);
+
+  const confirmTeam = async (date, groupId, expectedVersion, jobs) => {
+    const prior = rows.get(groupId);
+    if (!prior || prior.day_date !== date || prior.version !== expectedVersion) throw new Error("Catatan berubah. Muat ulang sebelum konfirmasi.");
+    if (prior.planning_order_ids?.length) {
+      return { note: copy(prior), orders: orders.filter(order => prior.planning_order_ids.includes(order.id)), alreadyConfirmed: true };
+    }
+    const created = jobs.map((job, index) => ({ ...job, id: `DEMO-PLAN-${Date.now()}-${index + 1}`, status: "PENDING" }));
+    const note = { ...prior, version: prior.version + 1, planning_order_ids: created.map(order => order.id), planning_synced_at: new Date().toISOString(), updated_by: "Preview", updated_at: new Date().toISOString() };
+    rows.set(groupId, note);
+    persist();
+    setOrders(current => {
+      const next = [...current, ...created];
+      localStorage.setItem(ORDER_KEY, JSON.stringify(next));
+      return next;
+    });
+    return { note: copy(note), orders: created, alreadyConfirmed: false };
+  };
+
+  return <div className="notes-demo">
+    <aside className="notes-demo-sidebar">
+      <strong>⬡ AClean <small>PREVIEW LOKAL</small></strong>
+      <button onClick={() => setPage("planning")} className={page === "planning" ? "active" : ""}>📌 Planning Order <span>{orders.length}</span></button>
+      <button onClick={() => setPage("notes")} className={page === "notes" ? "active" : ""}>🗒️ Papan Catatan</button>
+      <p>Data simulasi tersimpan hanya di browser ini. Tidak terhubung ke Supabase produksi.</p>
+    </aside>
+    <div className="notes-demo-content">
+      <div className="notes-demo-toolbar">
+        <span>Owner Simulasi · {page === "notes" ? "Papan Catatan" : "Planning Order"}</span>
+        <div><button onClick={() => { setPage("notes"); setIncomingNote({ customer: "Pelanggan WhatsApp", phone: "6281234567892", body: "Minta cleaning 1 unit di Jl. Kenanga No. 4" }); }}>＋ Contoh pesan WA</button><button onClick={() => { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(ORDER_KEY); localStorage.removeItem("aclean_week_planner_v1:preview-owner"); window.location.reload(); }}>Reset simulasi</button></div>
+      </div>
+      {notice && <div className="notes-demo-notice" role="status">{notice}</div>}
+      {page === "notes" ? <ScheduleNotesView
+        currentUser={{ id: "preview-owner", name: "Owner Simulasi", role: "Owner" }}
+        TODAY={TODAY} ordersData={orders} teknisiData={technicians}
+        incomingNote={incomingNote} onIncomingConsumed={() => setIncomingNote(null)}
+        onConfirmTeam={confirmTeam} onOpenPlanning={() => setPage("planning")}
+        showNotif={setNotice} supabase={supabase}
+      /> : <main className="notes-demo-planning"><h1>📌 Planning Order</h1><p>Hasil konfirmasi dari Papan Catatan muncul di sini sebagai simulasi.</p>{orders.length ? orders.map(order => <article key={order.id}><strong>{order.customer}</strong><span>{order.date} · {order.time} · {order.team_slot} · {order.service}</span><small>{order.id}</small></article>) : <div className="notes-demo-empty">Belum ada job. Buka Papan Catatan, tinjau satu tim, lalu konfirmasi.</div>}</main>}
+    </div>
+  </div>;
+}
+
+createRoot(document.getElementById("root")).render(<App />);
