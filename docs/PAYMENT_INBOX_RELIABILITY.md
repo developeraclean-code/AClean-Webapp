@@ -162,10 +162,40 @@ boleh di-commit atau dicetak. Mode bawaan `--check` tidak mengubah produksi.
 
 ## Pemeriksaan admin
 
-Panel **Bukti Pembayaran WA** pada Invoice menampilkan heartbeat retry, jumlah
+Panel **Bukti Pembayaran WA** pada Invoice → Pending AI menampilkan heartbeat retry, jumlah
 antrean, media belum aman, kegagalan, dan tautan rincian. Endpoint bersifat
 read-only, tanpa cache, hanya Owner/Admin atau server internal. Detail dibatasi
 50 baris; jumlah ringkasan tetap exact. Gagal membaca status tidak dianggap sehat.
+
+### Dua bukti WA untuk satu invoice — perubahan lokal 1 Desember 2026
+
+Owner dapat memilih bukti WA bernominal lebih kecil dari sisa tagihan di
+**Lampirkan Bukti**, lalu secara eksplisit memilih **Catat sebagai DP / cicilan**.
+Alokasi atomik yang sudah ada menyimpan kas di `invoice_payments`, mengaitkan
+saran WA ke invoice, dan meninggalkan status `PARTIAL_PAID`. Bukti WA berikutnya
+yang tepat sebesar sisa tagihan dicatat sebagai transaksi kedua; invoice menjadi
+`PAID` hanya setelah respons dan baca ulang invoice, saran, serta receipt cocok.
+Contoh sintetis Rp850.000 = Rp450.000 + Rp400.000 diuji dengan PGlite, termasuk
+pengulangan ID yang tidak menambah kas. Riwayat Bayar menampilkan kedua bukti
+terverifikasi; `invoices.payment_proof_url` tetap menunjuk bukti terakhir.
+Nomor pengirim harus cocok, nominal AI harus terbaca, dan bukti masih PENDING.
+Sumber URL/upload belum memakai alur alokasi WA ini. Perubahan belum diterapkan
+ke production dan tidak mencatat transaksi pelanggan nyata.
+Tanggal `invoice_payments.paid_at` pada RPC alokasi mengikuti tanggal verifikasi;
+tanggal transfer dari bukti tetap terlihat terpisah di Riwayat Bayar. Untuk
+tanggal penerimaan historis yang harus dibukukan tepat, gunakan pemeriksaan
+akuntansi sebelum mencatat dan jangan mengubah tanggal ledger lewat update langsung.
+
+Panel **Bukti Pembayaran WA** kini tampil di tab **Pending AI**, bersama daftar
+bukti yang menunggu tinjauan, tanpa mengubah proses webhook atau retry.
+
+Verifikasi pada basis `origin/main` 1 Desember 2026: 18 kelompok uji kontrak SQL
+PGlite, 1.872 tes Vitest, lint,
+typecheck, build, serta uji browser desktop 1440px dan ponsel 390px lulus.
+Uji browser menjalankan RPC asli pada database sintetis dan memblokir permintaan
+eksternal. Pemeriksaan baca-saja pada VPS memastikan tabel/izin baca sesuai dan
+hash fungsi `apply_wa_payment` live sama dengan definisi lokal yang diuji.
+Ini belum membuktikan alur pengguna nyata setelah deployment baru.
 
 Worker yang tidak sukses 45 menit atau antrean menunggu lebih dari 30 menit
 ditandai. Watchdog harian/petang dapat mengirim alarm hanya ke Owner, dibatasi

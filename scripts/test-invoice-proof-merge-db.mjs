@@ -197,6 +197,24 @@ try {
     await proof(10,'INV-20261015-NESTED',100,'proof-a.jpg');
     await assert.rejects(()=>rpc('apply_wa_payment',[requestId(11),proofId(10),JSON.stringify([{invoice_id:'INV-20261015-NESTED',amount:100}]),100,'transfer','Payment correction']),/Bukti ini sudah digunakan/);
   });
+  await check('two WA proofs record DP and later settlement on one invoice exactly once', async () => {
+    await seed('SPLIT-WA',850);
+    await proof(70,'SPLIT-WA',450,'split-dp.jpg');
+    await proof(71,'SPLIT-WA',400,'split-final.jpg');
+    const dp = [requestId(70),proofId(70),JSON.stringify([{invoice_id:'SPLIT-WA',amount:450}]),450,'transfer','DP diverifikasi dari bukti WA'];
+    const final = [requestId(71),proofId(71),JSON.stringify([{invoice_id:'SPLIT-WA',amount:400}]),400,'transfer','Pelunasan diverifikasi dari bukti WA'];
+    assert.equal((await rpc('apply_wa_payment',dp))[0].status,'PARTIAL_PAID');
+    assert.deepEqual(await one("SELECT paid_amount::int paid,remaining_amount::int remaining FROM invoices WHERE id='SPLIT-WA'"),{paid:450,remaining:400});
+    assert.equal((await one("SELECT status FROM orders WHERE invoice_id='SPLIT-WA'")).status,'INVOICE_APPROVED');
+    assert.equal((await rpc('apply_wa_payment',final))[0].status,'PAID');
+    assert.deepEqual(await one("SELECT paid_amount::int paid,remaining_amount::int remaining,payment_proof_url FROM invoices WHERE id='SPLIT-WA'"),
+      {paid:850,remaining:0,payment_proof_url:'split-final.jpg'});
+    assert.equal((await one("SELECT status FROM orders WHERE invoice_id='SPLIT-WA'")).status,'PAID');
+    assert.deepEqual(await one("SELECT count(*)::int n,sum(amount)::int total FROM invoice_payments WHERE invoice_id='SPLIT-WA'"),{n:2,total:850});
+    assert.deepEqual(await one("SELECT count(*)::int n FROM payment_suggestions WHERE invoice_id='SPLIT-WA' AND status='CONFIRMED' AND validation_status='LINKED'"),{n:2});
+    await rpc('apply_wa_payment',dp); await rpc('apply_wa_payment',final);
+    assert.deepEqual(await one("SELECT count(*)::int n,sum(amount)::int total FROM invoice_payments WHERE invoice_id='SPLIT-WA'"),{n:2,total:850});
+  });
   await check('200 jobs / 100 merged invoices preserve 200 source amounts and candidates; retries create no extra invoice or ledger', async () => {
     const cash=await money();
     for(let n=0;n<100;n++){
