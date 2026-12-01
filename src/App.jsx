@@ -61,6 +61,7 @@ import {
   insertCustomer, updateCustomer, deleteCustomer,
   insertKasbonRequest, updateKasbonRequest,
   fetchAcUnitsByCustomer, insertAcUnit, updateAcUnit,
+  confirmScheduleNoteTeam,
 } from "./data/writes.js";
 // Registry unit AC permanen hanya berlaku maju (order >= tanggal ini). Historis dibiarkan.
 const AC_REGISTRY_CUTOFF = "2026-06-25";
@@ -80,6 +81,7 @@ import { buildServiceReportHTML } from "./lib/serviceReportHtml.js";
 import { downloadRekapHarian as downloadRekapHarianLib } from "./lib/reports.js";
 import { createConsolidatedInvoice as createConsolidatedInvoiceLib } from "./lib/consolidatedInvoice.js";
 import { createOrder as createOrderLib } from "./lib/createOrder.js";
+import { scheduleNoteJobsPayload } from "./lib/scheduleNotePlanning.js";
 import { sendToARA as sendToARAImpl } from "./lib/ara.js";
 import { markPaid as markPaidLib } from "./lib/markPaid.js";
 import { handleGroupPayment as handleGroupPaymentLib, createGroupPaymentRequest, groupInvoiceBalance } from "./lib/groupPayment.js";
@@ -117,6 +119,7 @@ const InvoiceView = lazy(() => import("./views/InvoiceView.jsx"));
 const PriceListView = lazy(() => import("./views/PriceListView.jsx"));
 const WaCatalogView = lazy(() => import("./views/WaCatalogView.jsx"));
 const ScheduleView = lazy(() => import("./views/ScheduleView.jsx"));
+const ScheduleNotesView = lazy(() => import("./views/ScheduleNotesView.jsx"));
 const TeknisiAdminView = lazy(() => import("./views/TeknisiAdminView.jsx"));
 const ReportsView = lazy(() => import("./views/ReportsView.jsx"));
 const LaporanTimView = lazy(() => import("./views/LaporanTimView.jsx"));
@@ -671,6 +674,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
 
   // ── WA panel ──
   const [waPanel, setWaPanel] = useState(false);
+  const [incomingScheduleNote, setIncomingScheduleNote] = useState(null);
   const [waPlanningDraft, setWaPlanningDraft] = useState(null);
   const [schedulePlanRequest, setSchedulePlanRequest] = useState(null);
   const [selectedConv, setSelectedConv] = useState(null);
@@ -3485,6 +3489,30 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
   // Wrapper (Fase 3, pola ctx): createTeamSplit pindah ke lib/createTeamSplit.
   const createTeamSplit = (arg) => createTeamSplitLib(arg, { addAgentLog, currentUser, hitungJamSelesai, invalidateCache, normalizePhone, setOrdersData, showNotif, supabase });
 
+  const confirmScheduleNoteTeamOrders = async (date, groupId, expectedVersion, entries) => {
+    const ordersPayload = entries.map(entry => ({ ...entry, orderDraftId: `JOB-SN-${crypto.randomUUID()}`, date }));
+    const { data, error } = await confirmScheduleNoteTeam(
+      supabase, groupId, expectedVersion, scheduleNoteJobsPayload(ordersPayload), auditUserName()
+    );
+    if (error) throw new Error(error.message || "Konfirmasi Planning Order gagal");
+    const orders = Array.isArray(data?.orders) ? data.orders : [];
+    if (!data?.note || orders.length !== entries.length) {
+      throw new Error("Hasil konfirmasi belum lengkap. Muat ulang catatan sebelum mencoba lagi.");
+    }
+    setOrdersData(previous => {
+      const returned = new Map(orders.map(order => [order.id, order]));
+      return [...previous.filter(order => !returned.has(order.id)), ...orders];
+    });
+    const customers = Array.isArray(data.customers) ? data.customers : [];
+    if (customers.length) setCustomersData(previous => {
+      const returned = new Map(customers.map(customer => [customer.id, customer]));
+      return [...previous.filter(customer => !returned.has(customer.id)), ...customers];
+    });
+    invalidateCache("orders");
+    addAgentLog("SCHEDULE_NOTE_CONFIRMED", `${orders.length} Planning Order dibuat dari ${groupId}`, "SUCCESS");
+    return { note: data.note, orders, alreadyConfirmed: Boolean(data.already_confirmed) };
+  };
+
   // ── Connect ARA Brain dari Supabase ──
   const connectAraBrain = async () => {
     setAraLoading(true);
@@ -3557,6 +3585,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     { id: "dashboard", icon: "⬡", label: "Dashboard" },
     { id: "finance", icon: "💰", label: "Finance" },
     { id: "wa-inbox", icon: "📌", label: "Planning Order" },
+    { id: "schedule-notes", icon: "🗒️", label: "Papan Catatan" },
     { id: "orders", icon: "📋", label: "Order Masuk" },
     { id: "schedule", icon: "📅", label: "Jadwal" },
     { id: "invoice", icon: "🧾", label: "Invoice" },
@@ -4262,6 +4291,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
       case "dashboard": return renderDashboard();
       case "finance": return <FinanceView currentUser={currentUser} ordersData={ordersData} invoicesData={invoicesData} expensesData={expensesData} supabase={supabase} teknisiData={teknisiData} showNotif={showNotif} showConfirm={showConfirm} openWA={openWA} TODAY={TODAY} />;
       case "wa-inbox": return renderOrderInbox();
+      case "schedule-notes": return <ScheduleNotesView currentUser={currentUser} TODAY={TODAY} ordersData={ordersData} teknisiData={teknisiData} incomingNote={incomingScheduleNote} onIncomingConsumed={() => setIncomingScheduleNote(null)} onConfirmTeam={confirmScheduleNoteTeamOrders} onOpenPlanning={() => setActiveMenu("wa-inbox")} showNotif={showNotif} supabase={supabase} />;
       case "orders": return renderOrders();
       case "schedule": return renderSchedule();
       case "invoice": return renderInvoice();
@@ -5006,6 +5036,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
             setWaPanel(false);
             setActiveMenu("schedule");
           }}
+          onCaptureScheduleNote={note => { setIncomingScheduleNote(note); setWaPanel(false); setActiveMenu("schedule-notes"); showNotif("Permintaan WhatsApp ditambahkan ke Catatan Jadwal."); }}
           waProvider={waProvider} isMobile={isMobile} currentUser={currentUser}
           supabase={supabase} showNotif={showNotif} sendWA={sendWA}
           addAgentLog={addAgentLog}

@@ -14,6 +14,32 @@ Buka tombol **WhatsApp** dari dashboard/sidebar (Owner/Admin, pengaturan `wa_mon
 - **Buat jadwal** dan **Reorder** membuka pop-up planning di atas percakapan. Pilih tanggal, Team opsional, serta jam mulai–selesai; klik **Simpan planning** untuk membuat job. Default status **PENDING**; pelanggan dapat ditandai terkonfirmasi tanpa menunggu anggota tim. Setelah disimpan, **Lihat di Jadwal** membuka kalender mingguan per Team pada minggu pekerjaan. Tidak ada dispatch otomatis. Rincian alur, roster harian, dan reschedule: [Jadwal Team](TEAM_SCHEDULING.md).
 - Panel pembayaran menampilkan sisa invoice UNPAID, OVERDUE, dan PARTIAL_PAID. Draf pengingat memakai sisa tagihan, bukan nominal awal. Bukti pembayaran dapat diverifikasi melalui tab **Verifikasi bayar**.
 
+## Papan Catatan dan Planning Order — kandidat rilis 1 Desember 2026
+
+Menu **Papan Catatan** untuk Owner/Admin menampilkan buku jadwal Senin–Sabtu. Catatan
+per tim disimpan bersama melalui RPC `save_schedule_note_block`; draf browser
+menjadi cadangan saat backend tidak tersedia. Tombol **Catat jadwal** pada panel
+WhatsApp membawa permintaan ke buku tersebut tanpa membuat order atau mengirim
+pesan.
+
+Setelah satu tim ditinjau, **Konfirmasi ke Planning Order** memakai RPC
+`confirm_schedule_note_team` untuk membuat semua job tim dalam satu transaksi,
+tanpa dispatch WhatsApp. Nama, nomor, alamat, jam, layanan, unit, tim, dan
+teknisi wajib diperiksa. Tim yang telah dikonfirmasi terkunci; perubahan jadwal
+lanjutan dilakukan dari Planning Order. Pengulangan konfirmasi mengambil ID job
+yang sudah tercatat agar tidak membuat order ganda.
+Pilihan tim dibaca dari `team_presets`, termasuk tim yang belum memiliki order,
+serta slot historis yang masih muncul pada order yang dimuat.
+
+Pemeriksaan metadata baca-saja VPS pada 1 Desember menemukan tabel catatan,
+RPC autosave, RPC konfirmasi, serta kolom tautan Planning Order sudah tersedia;
+tabel berisi empat grup. Pemeriksaan ini tidak membaca isi catatan atau membuat
+order. Migrasi `250_shared_weekly_schedule_notes.sql` dan
+`253_schedule_note_planning_confirmation.sql` disertakan untuk mereproduksi
+skema pada lingkungan lain; migrasi 253 juga aman terhadap kolom yang sudah ada.
+Kode menu/sinkronisasi belum ada di GitHub `main` sebelum kandidat rilis ini,
+dan belum ada deploy atau mutasi produksi dalam pekerjaan ini.
+
 ## Lima peningkatan operasional
 
 ### Tambahan ARA — lokal 7 Oktober 2026
