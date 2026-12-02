@@ -19,7 +19,8 @@ concurrency:
 jobs:
   e2e:
     name: Playwright E2E (Chromium)
-    runs-on: ubuntu-latest
+    # Playwright 1.60 belum dapat memasang Chromium pada runner Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     # Skip CI kalau commit message ada "[skip ci]" atau "[ci skip]"
