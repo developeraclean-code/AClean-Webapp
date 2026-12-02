@@ -7,7 +7,7 @@ test.beforeEach(async ({page}) => {
   page.on('pageerror', error => failures.get(page).push(error.message));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.hostname !== '127.0.0.1' || url.pathname.startsWith('/api')) { failures.get(page).push('Unexpected request: '+url.origin+url.pathname); return route.abort(); }
+    if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.pathname.startsWith('/api')) { failures.get(page).push('Unexpected request: '+url.origin+url.pathname); return route.abort(); }
     return route.continue();
   });
   await page.goto('/preview/quick-estimate/');
