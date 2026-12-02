@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 const migration = await readFile(new URL('../migrations/250_shared_weekly_schedule_notes.sql', import.meta.url), 'utf8');
 const planningMigration = await readFile(new URL('../migrations/253_schedule_note_planning_confirmation.sql', import.meta.url), 'utf8');
 const reviewMigration = await readFile(new URL('../migrations/254_schedule_note_shared_review_and_withdrawal.sql', import.meta.url), 'utf8');
+const slotClaimFixMigration = await readFile(new URL('../migrations/255_order_slot_claim_time_arguments.sql', import.meta.url), 'utf8');
 const db = new PGlite();
 const uid = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 
@@ -42,17 +43,30 @@ try {
     CREATE TABLE public.service_reports(job_id text);
     CREATE TABLE public.invoices(job_id text);
     CREATE TABLE public.technician_schedule(order_id text, status text);
+    CREATE TABLE public.slot_claims(order_id text);
+    CREATE FUNCTION public.try_claim_teknisi_slot(text, date, text, text, text)
+    RETURNS boolean LANGUAGE plpgsql AS $$
+    BEGIN
+      INSERT INTO public.slot_claims(order_id) VALUES ($3);
+      RETURN true;
+    END $$;
+    REVOKE ALL ON FUNCTION public.try_claim_teknisi_slot(text,date,text,text,text) FROM PUBLIC, anon;
+    GRANT EXECUTE ON FUNCTION public.try_claim_teknisi_slot(text,date,text,text,text) TO authenticated, service_role;
     CREATE FUNCTION public.create_order_workflow_atomic(jsonb, boolean, text, text)
     RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-    DECLARE saved public.orders%ROWTYPE;
+    DECLARE ord public.orders%ROWTYPE; slot_ok boolean;
     BEGIN
       IF $2 THEN RAISE EXCEPTION 'schedule notes must not auto-dispatch'; END IF;
       INSERT INTO public.orders(id,customer,phone,address,area,service,type,units,teknisi,helper,date,time,time_end,status,team_slot,notes,source,dispatch)
       VALUES($1->>'id',$1->>'customer',$1->>'phone',$1->>'address',$1->>'area',$1->>'service',$1->>'type',($1->>'units')::integer,
         $1->>'teknisi',$1->>'helper',($1->>'date')::date,($1->>'time')::time,($1->>'time_end')::time,'CONFIRMED',$1->>'team_slot',$1->>'notes',$1->>'source',false)
-      RETURNING * INTO saved;
-      RETURN jsonb_build_object('order',to_jsonb(saved),'customer',NULL,'replayed',false);
+      RETURNING * INTO ord;
+      SELECT public.try_claim_teknisi_slot(ord.teknisi,ord.date,ord.id,ord.time,ord.time_end) INTO slot_ok;
+      IF slot_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'Slot teknisi tidak tersedia'; END IF;
+      RETURN jsonb_build_object('order',to_jsonb(ord),'customer',NULL,'replayed',false);
     END $$;
+    REVOKE ALL ON FUNCTION public.create_order_workflow_atomic(jsonb,boolean,text,text) FROM PUBLIC, anon;
+    GRANT EXECUTE ON FUNCTION public.create_order_workflow_atomic(jsonb,boolean,text,text) TO authenticated, service_role;
   `);
   await db.exec(planningMigration);
   await db.exec(planningMigration); // Production already has these columns; reapplying must be safe.
@@ -61,6 +75,29 @@ try {
 
   const actAs = async id => db.exec(`RESET ROLE; SELECT set_config('request.jwt.claim.sub', '${id || ''}', false); SET ROLE authenticated;`);
   const reset = async () => db.exec('RESET ROLE;');
+
+  const preFixOrder = { id: 'JOB-SN-TYPE-CHECK', customer: 'Pelanggan QA', phone: '628123456789',
+    address: 'Alamat QA blok A', service: 'Install', units: 3, teknisi: 'Teknisi QA',
+    date: '2026-11-24', time: '09:00', time_end: '16:30', team_slot: 'Team 01', source: 'schedule_note' };
+  await actAs(uid(1));
+  await assert.rejects(
+    db.query('SELECT public.create_order_workflow_atomic($1::jsonb,false,$2,$3)',
+      [JSON.stringify(preFixOrder), 'Owner Fixture', 'schedule-note:type-check']),
+    /try_claim_teknisi_slot.*does not exist/,
+    'the old time arguments must reproduce the reported database error',
+  );
+  await reset();
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM public.orders WHERE id='JOB-SN-TYPE-CHECK'")).rows[0].n, 0,
+    'failed RPC must roll back its order');
+  await db.exec(slotClaimFixMigration);
+  await db.exec(slotClaimFixMigration);
+  const fixedDefinition = (await db.query("SELECT pg_get_functiondef('public.create_order_workflow_atomic(jsonb,boolean,text,text)'::regprocedure) AS definition")).rows[0].definition;
+  assert.match(fixedDefinition, /ord\.time::text, ord\.time_end::text/, 'migration must cast both time arguments');
+  assert.equal((await db.query("SELECT has_function_privilege('anon','public.create_order_workflow_atomic(jsonb,boolean,text,text)','EXECUTE') AS allowed")).rows[0].allowed, false,
+    'migration must preserve the anonymous EXECUTE denial');
+  assert.equal((await db.query("SELECT has_function_privilege('authenticated','public.create_order_workflow_atomic(jsonb,boolean,text,text)','EXECUTE') AS allowed")).rows[0].allowed, true,
+    'migration must preserve authenticated EXECUTE');
+
   const save = async ({ id = '2026-11-23-team-1', actor = 1, expected = 0, name = 'Team 1', text = 'Jam 9: Pelanggan / 628123456789 / Cleaning', mutation = crypto.randomUUID(), deleted = false, date = '2026-11-23', week = '2026-11-23' } = {}) => {
     await actAs(uid(actor));
     try {
@@ -125,6 +162,8 @@ try {
   assert.equal(confirmation.note.version, 2, 'confirmation advances the note version');
   assert.equal((await db.query("SELECT count(*)::int AS n FROM public.orders WHERE source='schedule_note' AND status='CONFIRMED' AND dispatch=false")).rows[0].n, 2);
   await reset();
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.slot_claims')).rows[0].n, 2,
+    'both confirmed jobs must reserve a technician slot');
 
   await actAs(uid(3));
   const replayedConfirmation = await db.query('SELECT public.confirm_schedule_note_team($1,$2,$3,$4) AS result', [
@@ -222,7 +261,7 @@ try {
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.schedule_note_blocks')).rows[0].n, noteCountBeforeReapply);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.orders')).rows[0].n, orderCountBeforeReapply);
 
-  console.log('PASS: shared review corrections, role/version guards, PENDING team confirmation, safe atomic OFF, legacy preservation, prior note checks, and migration reapply.');
+  console.log('PASS: slot-claim type regression, shared review corrections, role/version guards, PENDING team confirmation, safe atomic OFF, legacy preservation, and migration reapply.');
 } finally {
   await db.close();
 }

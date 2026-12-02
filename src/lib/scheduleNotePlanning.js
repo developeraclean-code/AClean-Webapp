@@ -42,7 +42,7 @@ function noteAddress(parts) {
     .filter(part => part && !/(?:\+?62|0)\s?\d[\d\s().-]{7,}/.test(part)
       && !/^(?:note|catatan|bawa|tolong|free|request|lihat maps|infokan|foto|cek dulu|perubahan jam|perubhn jam)\b/i.test(part)
       && !/\b(?:cleaning|cuci|service|servis|complain|komplain|maintenance|repair|install|pemasangan|pasang|pergantian|test\s*press)\b/i.test(part))
-    .join(" / ");
+    .join(" / ").replace(/\s*\/\s*$/, "");
 }
 
 export function parseScheduleNoteGroup(group, date) {

@@ -23,6 +23,19 @@ describe("pembacaan catatan jadwal harian", () => {
       .toEqual(["Cleaning", "Complain", "Install", "Maintenance"]);
   });
 
+  it("membaca pemasangan tiga unit tanpa jam selesai dan membuang pemisah alamat terakhir", () => {
+    const [job] = parseScheduleNoteGroup({
+      id: "team-1", name: "Team 01",
+      text: "Jam 9 : Bapak Contoh +62 812-3456-7890 / pemasangan 3 unit AC /pipa, kabel, duct tape, bracket, vacuum / Perumahan Contoh blok F2 no 56 /",
+    }, "2026-12-02");
+    expect(job).toMatchObject({
+      customer: "Bapak Contoh", phone: "6281234567890", service: "Install", units: 3,
+      time: "09:00", time_end: "16:30", address: "Perumahan Contoh blok F2 no 56",
+      serviceReviewRequired: false, unitsReviewRequired: false,
+    });
+    expect(scheduleNoteJobErrors({ ...job, team_slot: "Team 01", teknisi: "Teknisi QA" })).toEqual([]);
+  });
+
   it("menjaga nomor kedua dan instruksi dalam catatan tanpa mencampurnya ke alamat", () => {
     const [job] = parseScheduleNoteGroup({
       id: "team-7", name: "Team 7",
