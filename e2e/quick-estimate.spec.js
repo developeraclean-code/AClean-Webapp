@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
-const out = '/private/tmp/aclean-estimate-qa';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const out = join(tmpdir(), 'aclean-estimate-qa');
 const failures = new WeakMap();
 test.beforeEach(async ({page}) => {
   failures.set(page, []);
