@@ -63,6 +63,7 @@ import {
   fetchAcUnitsByCustomer, insertAcUnit, updateAcUnit,
   confirmScheduleNoteTeam,
   withdrawScheduleNoteTeam,
+  withdrawScheduleNoteJob,
 } from "./data/writes.js";
 // Registry unit AC permanen hanya berlaku maju (order >= tanggal ini). Historis dibiarkan.
 const AC_REGISTRY_CUTOFF = "2026-06-25";
@@ -82,7 +83,7 @@ import { buildServiceReportHTML } from "./lib/serviceReportHtml.js";
 import { downloadRekapHarian as downloadRekapHarianLib } from "./lib/reports.js";
 import { createConsolidatedInvoice as createConsolidatedInvoiceLib } from "./lib/consolidatedInvoice.js";
 import { createOrder as createOrderLib } from "./lib/createOrder.js";
-import { scheduleNoteJobsPayload } from "./lib/scheduleNotePlanning.js";
+import { applyScheduleNoteJobWithdrawal, scheduleNoteJobsPayload } from "./lib/scheduleNotePlanning.js";
 import { sendToARA as sendToARAImpl } from "./lib/ara.js";
 import { markPaid as markPaidLib } from "./lib/markPaid.js";
 import { handleGroupPayment as handleGroupPaymentLib, createGroupPaymentRequest, groupInvoiceBalance } from "./lib/groupPayment.js";
@@ -3529,6 +3530,19 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     return { note: data.note, orders: data.orders, alreadyWithdrawn: Boolean(data.already_withdrawn) };
   };
 
+  const withdrawScheduleNoteSingleOrder = async orderId => {
+    const { data, error } = await withdrawScheduleNoteJob(supabase, orderId);
+    if (error) throw new Error(error.message || "OFF job gagal");
+    if (!data?.note || data.note.planning_order_ids?.includes(orderId)
+      || !Array.isArray(data.orders) || data.orders.some(order => order.status !== "CANCELLED")) {
+      throw new Error("Hasil OFF job belum lengkap. Muat ulang Papan Catatan dan Planning Order.");
+    }
+    setOrdersData(previous => applyScheduleNoteJobWithdrawal(previous, data));
+    invalidateCache("orders");
+    addAgentLog("SCHEDULE_NOTE_JOB_WITHDRAWN", `Job ${orderId} OFF dari Papan Catatan`, "SUCCESS");
+    return { note: data.note, orders: data.orders };
+  };
+
   // ── Connect ARA Brain dari Supabase ──
   const connectAraBrain = async () => {
     setAraLoading(true);
@@ -4307,7 +4321,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
       case "dashboard": return renderDashboard();
       case "finance": return <FinanceView currentUser={currentUser} ordersData={ordersData} invoicesData={invoicesData} expensesData={expensesData} supabase={supabase} teknisiData={teknisiData} showNotif={showNotif} showConfirm={showConfirm} openWA={openWA} TODAY={TODAY} />;
       case "wa-inbox": return renderOrderInbox();
-      case "schedule-notes": return <ScheduleNotesView currentUser={currentUser} TODAY={TODAY} ordersData={ordersData} teknisiData={teknisiData} incomingNote={incomingScheduleNote} onIncomingConsumed={() => setIncomingScheduleNote(null)} onConfirmTeam={confirmScheduleNoteTeamOrders} onWithdrawTeam={withdrawScheduleNoteTeamOrders} approvalMode onOpenPlanning={() => setActiveMenu("wa-inbox")} showNotif={showNotif} supabase={supabase} />;
+      case "schedule-notes": return <ScheduleNotesView currentUser={currentUser} TODAY={TODAY} ordersData={ordersData} teknisiData={teknisiData} incomingNote={incomingScheduleNote} onIncomingConsumed={() => setIncomingScheduleNote(null)} onConfirmTeam={confirmScheduleNoteTeamOrders} onWithdrawTeam={withdrawScheduleNoteTeamOrders} onWithdrawJob={withdrawScheduleNoteSingleOrder} approvalMode onOpenPlanning={() => setActiveMenu("wa-inbox")} showNotif={showNotif} supabase={supabase} />;
       case "orders": return renderOrders();
       case "schedule": return renderSchedule();
       case "invoice": return renderInvoice();

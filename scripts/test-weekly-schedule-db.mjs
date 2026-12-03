@@ -6,6 +6,7 @@ const migration = await readFile(new URL('../migrations/250_shared_weekly_schedu
 const planningMigration = await readFile(new URL('../migrations/253_schedule_note_planning_confirmation.sql', import.meta.url), 'utf8');
 const reviewMigration = await readFile(new URL('../migrations/254_schedule_note_shared_review_and_withdrawal.sql', import.meta.url), 'utf8');
 const slotClaimFixMigration = await readFile(new URL('../migrations/255_order_slot_claim_time_arguments.sql', import.meta.url), 'utf8');
+const flexiblePlanningMigration = await readFile(new URL('../migrations/256_schedule_note_individual_planning_links.sql', import.meta.url), 'utf8');
 const db = new PGlite();
 const uid = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 
@@ -261,7 +262,111 @@ try {
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.schedule_note_blocks')).rows[0].n, noteCountBeforeReapply);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.orders')).rows[0].n, orderCountBeforeReapply);
 
-  console.log('PASS: slot-claim type regression, shared review corrections, role/version guards, PENDING team confirmation, safe atomic OFF, legacy preservation, and migration reapply.');
+  const legacyLinkedId = '2026-11-27-team-legacy';
+  const legacyRaw = 'Pelanggan Lama 628333333333 / Cleaning 1 unit AC / Jalan Lama blok C';
+  await save({ id: legacyLinkedId, date: '2026-11-27', name: 'Team Legacy', text: `Jam 9: ${legacyRaw}` });
+  await db.query("INSERT INTO public.orders(id,source,notes,status) VALUES('JOB-SN-LEGACY','schedule_note',$1,'PENDING')", [`Team Legacy — ${legacyRaw}`]);
+  await db.query("UPDATE public.schedule_note_blocks SET planning_order_ids=ARRAY['JOB-SN-LEGACY'], planning_order_snapshot=jsonb_build_object('JOB-SN-LEGACY',jsonb_build_object('notes',$1::text)) WHERE id=$2", [`Team Legacy — ${legacyRaw}`, legacyLinkedId]);
+  await db.exec(flexiblePlanningMigration);
+  await db.exec(flexiblePlanningMigration);
+  const legacyLinks = (await db.query('SELECT planning_job_links FROM public.schedule_note_blocks WHERE id=$1', [legacyLinkedId])).rows[0].planning_job_links;
+  assert.equal(legacyLinks[0].source_block, `Jam 9: ${legacyRaw}`, 'migration backfills a linked job with its original start time');
+  const legacyAdded = await save({ id: legacyLinkedId, date: '2026-11-27', name: 'Team Legacy', expected: 1,
+    text: `Jam 9: ${legacyRaw}\nJam 12: Calon tambahan` });
+  assert.equal(legacyAdded.row.version, 2, 'a backfilled linked job permits adding draft lines');
+  await assert.rejects(save({ id: legacyLinkedId, date: '2026-11-27', name: 'Team Legacy', expected: 2,
+    text: `Jam 10: ${legacyRaw}\nJam 12: Calon tambahan` }), /Teks job yang sudah ON berubah/);
+  assert.equal((await db.query("SELECT has_function_privilege('authenticated','public.confirm_schedule_note_team_pending(text,integer,jsonb,text)','EXECUTE') AS allowed")).rows[0].allowed, false,
+    'old client confirmation must be blocked after per-job links are installed');
+
+  const flexibleId = '2026-11-27-team-flex';
+  const firstRaw = 'Pelanggan Satu 628111111111 / Cleaning 1 unit AC / Jalan Contoh blok A';
+  const secondRaw = 'Pelanggan Dua 628222222222 / Repair 1 unit AC / Jalan Contoh blok B';
+  const revisedRaw = 'Pelanggan Satu 628111111111 / Cleaning 2 unit AC / Jalan Contoh blok A';
+  await save({ id: flexibleId, date: '2026-11-27', name: 'Team Flex',
+    text: `Jam 9: ${firstRaw}\nJam 11: ${secondRaw}` });
+  const flexibleJob = (id, raw, time, entryIndex) => ({
+    ...job(id, time), date: '2026-11-27', time_end: time === '09:00' ? '10:00' : '12:00',
+    customer: entryIndex === 0 ? 'Pelanggan Satu' : 'Pelanggan Dua',
+    phone: entryIndex === 0 ? '628111111111' : '628222222222',
+    service: entryIndex === 0 ? 'Cleaning' : 'Repair',
+    units: raw === revisedRaw ? 2 : 1,
+    source_raw: raw, source_block: `Jam ${Number(time.slice(0, 2))}: ${raw}`,
+    entry_id: `${flexibleId}-${entryIndex}-fixture`,
+    notes: `Team Flex — ${raw}`,
+  });
+  await actAs(uid(1));
+  const flexibleConfirmed = (await db.query('SELECT public.confirm_schedule_note_jobs_flexible($1,$2,$3,$4) AS result', [
+    flexibleId, 1, [flexibleJob('JOB-SN-FLEX-1', firstRaw, '09:00', 0), flexibleJob('JOB-SN-FLEX-2', secondRaw, '11:00', 1)], 'Owner Fixture',
+  ])).rows[0].result;
+  assert.deepEqual(flexibleConfirmed.note.planning_order_ids, ['JOB-SN-FLEX-1', 'JOB-SN-FLEX-2']);
+  assert.deepEqual(flexibleConfirmed.orders.map(order => order.status), ['PENDING', 'PENDING']);
+  assert.equal(flexibleConfirmed.note.planning_job_links[1].source_block, `Jam 11: ${secondRaw}`);
+  await reset();
+  await actAs(uid(4));
+  await assert.rejects(db.query("SELECT public.withdraw_schedule_note_job('JOB-SN-FLEX-1')"), /Hanya Owner\/Admin/,
+    'Finance must not turn off a schedule-note job');
+  await reset();
+  await assert.rejects(db.query("DELETE FROM public.orders WHERE id='JOB-SN-FLEX-1'"), /masih ON/,
+    'direct hard-delete must not strand a schedule-note link');
+
+  await actAs(uid(1));
+  const singleOff = (await db.query("SELECT public.withdraw_schedule_note_job('JOB-SN-FLEX-1') AS result")).rows[0].result;
+  assert.deepEqual(singleOff.note.planning_order_ids, ['JOB-SN-FLEX-2']);
+  assert.equal(singleOff.orders[0].status, 'CANCELLED');
+  await reset();
+  assert.equal((await db.query("SELECT status FROM public.orders WHERE id='JOB-SN-FLEX-2'")).rows[0].status, 'PENDING',
+    'the other job must remain ON');
+  const edited = await save({ id: flexibleId, date: '2026-11-27', name: 'Team Flex', expected: 3,
+    text: `Jam 9: ${revisedRaw}\nJam 11: ${secondRaw}\nJam 14: Calon tambahan` });
+  assert.equal(edited.row.version, 4, 'draft line can change while another job remains ON');
+  await assert.rejects(save({ id: flexibleId, date: '2026-11-27', name: 'Team Flex', expected: 4,
+    text: `Jam 9: ${revisedRaw}\nJam 11: Job ON yang diubah` }), /Teks job yang sudah ON berubah/);
+  await assert.rejects(save({ id: flexibleId, date: '2026-11-27', name: 'Team Flex', expected: 4,
+    text: `Jam 9: ${revisedRaw}\nJam 12: ${secondRaw}` }), /Teks job yang sudah ON berubah/,
+  'changing only the heading time of a linked job must be rejected');
+
+  await actAs(uid(1));
+  const reviewedDraft = (await db.query('SELECT public.save_schedule_note_review_rows_flexible($1,$2,$3) AS result', [
+    flexibleId, 4, { [`${flexibleId}-0-fixture`]: { units: 2 } },
+  ])).rows[0].result;
+  assert.equal(reviewedDraft.row.version, 5);
+  const reOn = (await db.query('SELECT public.confirm_schedule_note_jobs_flexible($1,$2,$3,$4) AS result', [
+    flexibleId, 5, [flexibleJob('JOB-SN-FLEX-3', revisedRaw, '09:00', 0)], 'Owner Fixture',
+  ])).rows[0].result;
+  assert.deepEqual(reOn.note.planning_order_ids, ['JOB-SN-FLEX-2', 'JOB-SN-FLEX-3']);
+  assert.equal(reOn.orders[0].status, 'PENDING');
+  const allOff = (await db.query('SELECT public.withdraw_schedule_note_team_flexible($1,$2) AS result', [flexibleId, 6])).rows[0].result;
+  assert.deepEqual(allOff.note.planning_order_ids, []);
+  assert.equal(allOff.orders.length, 2);
+  await reset();
+
+  const processedId = '2026-11-28-team-processed';
+  await save({ id: processedId, date: '2026-11-28', name: 'Team Processed', text: `Jam 9: ${firstRaw}` });
+  await actAs(uid(1));
+  await db.query('SELECT public.confirm_schedule_note_jobs_flexible($1,$2,$3,$4)', [
+    processedId, 1, [{ ...flexibleJob('JOB-SN-PROCESSED', firstRaw, '09:00', 0), date: '2026-11-28', entry_id: `${processedId}-0-fixture` }], 'Owner Fixture',
+  ]);
+  await reset();
+  await db.exec("UPDATE public.orders SET status='REPORT_SUBMITTED' WHERE id='JOB-SN-PROCESSED'");
+  await actAs(uid(1));
+  await assert.rejects(db.query("SELECT public.withdraw_schedule_note_job('JOB-SN-PROCESSED')"), /sudah diproses/);
+  await reset();
+  assert.equal((await db.query('SELECT cardinality(planning_order_ids) AS n FROM public.schedule_note_blocks WHERE id=$1', [processedId])).rows[0].n, 1,
+    'failed OFF must keep the link');
+
+  const orphanId = '2026-11-28-team-orphan';
+  await save({ id: orphanId, date: '2026-11-28', name: 'Team Orphan', text: `Jam 9: ${firstRaw}` });
+  await db.query("UPDATE public.schedule_note_blocks SET planning_order_ids=ARRAY['JOB-SN-OLD-DELETED'] WHERE id=$1", [orphanId]);
+  await actAs(uid(1));
+  await assert.rejects(db.query('SELECT public.confirm_schedule_note_jobs_flexible($1,$2,$3,$4)', [
+    orphanId, 1, [{ ...flexibleJob('JOB-SN-ORPHAN-NEW', firstRaw, '09:00', 0), date: '2026-11-28', entry_id: `${orphanId}-0-fixture` }], 'Owner Fixture',
+  ]), /Tautan job lama belum lengkap/, 'an incomplete old link must not allow duplicate ON');
+  const repaired = (await db.query("SELECT public.withdraw_schedule_note_job('JOB-SN-OLD-DELETED') AS result")).rows[0].result;
+  assert.deepEqual(repaired.note.planning_order_ids, [], 'a safely deleted old order can return to draft');
+  await reset();
+
+  console.log('PASS: slot-claim regression, individual ON/OFF, mixed-team editing, processed-order guard, orphan recovery, role/version guards, and migration reapply.');
 } finally {
   await db.close();
 }

@@ -6,6 +6,8 @@ import { isFieldOrderAssigned } from "../lib/fieldReportWorkflow.js";
 import { cs } from "../theme/cs.js";
 import { statusColor, statusLabel } from "../constants/status.js";
 import { smartSearchNormalize } from "../lib/phone.js";
+import { applyScheduleNoteJobWithdrawal } from "../lib/scheduleNotePlanning.js";
+import { withdrawScheduleNoteJob } from "../data/writes.js";
 import { useAppContext } from "../context/AppContext.js";
 
 function ScheduleView({ onPlanOrder, ordersData, setOrdersData, laporanReports, customersData, teknisiData, weekOffset, setWeekOffset, scheduleView, setScheduleView, filterTeknisi, setFilterTeknisi, calLaporanFilter, setCalLaporanFilter, searchSchedule, setSearchSchedule, schedListFilter, setSchedListFilter, schedPage, setSchedPage, setModalOrder, setSelectedCustomer, setCustomerTab, setActiveMenu, setEditOrderItem, setEditOrderForm, setModalEditOrder, setHistoryPreview, setWaTekTarget, setModalWaTek, getTechColor, dispatchStatus, sendDispatchWA, dispatchWA, deleteOrder, openWA, openLaporanModal, openJobReport, materialsBroughtMap, sendWA, updateOrderStatus, hitungJamSelesai, downloadRekapHarian, triggerRekapHarian, SCHED_PAGE_SIZE, getLocalDate, userAccounts, uploadServiceReportPDFForWA, invoicesData, setLaporanReports, sendDocumentWA }) {
@@ -553,8 +555,20 @@ return (
                           {!isTekRole && (
                             <button onClick={() => { if (onPlanOrder && ["PENDING","CONFIRMED","DISPATCHED"].includes(o.status) && !o.project_id) { onPlanOrder(o); return; } setEditOrderItem(o); setEditOrderForm({ customer: o.customer, phone: o.phone || "", address: o.address || "", area: o.area || "", service: o.service, type: o.type || "", units: o.units || 1, teknisi: o.teknisi, helper: o.helper || "", teknisi2: o.teknisi2 || "", helper2: o.helper2 || "", teknisi3: o.teknisi3 || "", helper3: o.helper3 || "", date: o.date, time: o.time || "09:00", status: o.status, notes: o.notes || "" }); setModalEditOrder(true); }} style={{ background: cs.yellow + "22", border: "1px solid " + cs.yellow + "44", color: cs.yellow, padding: "6px 10px", borderRadius: 7, cursor: "pointer", fontSize: 11 }}>✏️ Edit</button>
                           )}
-                          {currentUser?.role === "Owner" && !(["COMPLETED", "PAID"].includes(o.status)) && (
+                          {currentUser?.role === "Owner" && !(["COMPLETED", "PAID"].includes(o.status)) && !(o.source === "schedule_note" && o.status === "CANCELLED") && (
                             <button onClick={async () => {
+                              if (o.source === "schedule_note") {
+                                if (!await showConfirm({ icon: "🗑️", title: "OFF job Papan Catatan?",
+                                  message: `Job ${o.customer} akan menjadi draf lagi di Papan Catatan. Job lain dalam tim tetap ON. Hanya job PENDING yang belum diproses dapat di-OFF.`,
+                                  confirmText: "OFF job ini" })) return;
+                                const { data, error } = await withdrawScheduleNoteJob(supabase, o.id);
+                                if (error || !data?.note || data.note.planning_order_ids?.includes(o.id)) {
+                                  showNotif("❌ Gagal OFF job: " + (error?.message || "Tautan belum terkonfirmasi")); return;
+                                }
+                                setOrdersData(previous => applyScheduleNoteJobWithdrawal(previous, data));
+                                showNotif("Job menjadi OFF di Papan Catatan; job lain tetap ON.");
+                                return;
+                              }
                               if (!await showConfirm({
                                 icon: "🗑️", title: "Hapus Order?", danger: true,
                                 message: `Hapus order ${o.id} — ${o.customer}?\nOrder COMPLETED/PAID tidak bisa dihapus.`,

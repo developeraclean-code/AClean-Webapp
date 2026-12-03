@@ -12,6 +12,8 @@ import { scheduleEndDate, scheduleMinutes, scheduleRange, schedulesOverlap } fro
 import { shiftDateStr } from "../lib/dateTime.js";
 import { createWaPlanningForm } from "../lib/waWorkspace.js";
 import { preserveComplainRepairNotes } from "../lib/complainRepairUpgrade.js";
+import { applyScheduleNoteJobWithdrawal } from "../lib/scheduleNotePlanning.js";
+import { withdrawScheduleNoteJob } from "../data/writes.js";
 import {
   ORDER_TEKNISI_FIELDS,
   ORDER_HELPER_FIELDS,
@@ -1982,6 +1984,22 @@ export default function OrderInboxView({ ordersData, setOrdersData, customersDat
   }
 
   async function handleDelete(order) {
+    if (order.source === "schedule_note") {
+      const ok = await showConfirm({
+        icon: "🗑", title: "OFF job dari Papan Catatan?",
+        message: `Job ${order.customer} (${order.date}) akan dibatalkan di Planning Order dan menjadi draf lagi di Papan Catatan. Job lain dalam tim tetap ON. Hanya job PENDING yang belum diproses dapat di-OFF.`,
+        confirmText: "OFF job ini",
+      });
+      if (!ok) return;
+      const { data, error } = await withdrawScheduleNoteJob(supabase, order.id);
+      if (error || !data?.note || data.note.planning_order_ids?.includes(order.id)) {
+        showNotif("Gagal OFF job: " + (error?.message || "Tautan Papan Catatan belum terkonfirmasi"));
+        return;
+      }
+      setOrdersData(previous => applyScheduleNoteJobWithdrawal(previous, data));
+      showNotif("Job menjadi OFF di Papan Catatan. Job lain dalam tim tetap ON.");
+      return;
+    }
     const childOrders = ordersData.filter(o => o.parent_job_id === order.id && o.is_multi_day);
     const isMultiDayParent = childOrders.length > 0;
 
@@ -2145,6 +2163,7 @@ export default function OrderInboxView({ ordersData, setOrdersData, customersDat
       return true;
     }).filter(o => {
       if (!o.date) return false;
+      if (o.source === "schedule_note" && o.status === "CANCELLED") return false;
       if (gridDate) return o.date === gridDate;                  // filter ke hari yang diklik di Time Grid
       if (o.date < TODAY) return false;                          // buang masa lalu
       if (o.status === "CANCELLED" && o.date < TODAY) return false;

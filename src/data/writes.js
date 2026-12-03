@@ -146,7 +146,7 @@ export const createOrderWorkflowAtomic = (supabase, order, autoDispatch, userNam
   });
 
 export const confirmScheduleNoteTeam = (supabase, noteId, expectedVersion, orders, userName) =>
-  supabase.rpc("confirm_schedule_note_team_pending", {
+  supabase.rpc("confirm_schedule_note_jobs_flexible", {
     p_note_id: noteId,
     p_expected_version: expectedVersion,
     p_orders: orders,
@@ -154,10 +154,13 @@ export const confirmScheduleNoteTeam = (supabase, noteId, expectedVersion, order
   });
 
 export const withdrawScheduleNoteTeam = (supabase, noteId, expectedVersion) =>
-  supabase.rpc("withdraw_schedule_note_team", {
+  supabase.rpc("withdraw_schedule_note_team_flexible", {
     p_note_id: noteId,
     p_expected_version: expectedVersion,
   });
+
+export const withdrawScheduleNoteJob = (supabase, orderId) =>
+  supabase.rpc("withdraw_schedule_note_job", { p_order_id: orderId });
 
 export const deleteServiceReport = async (supabase, id, userName) => {
   await supabase.from("service_reports").update({ last_changed_by: userName }).eq("id", id);

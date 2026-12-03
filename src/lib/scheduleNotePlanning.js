@@ -53,12 +53,13 @@ export function parseScheduleNoteGroup(group, date) {
     if (match) {
       const time = noteTime(match[1], match[2], previousMinutes);
       if (time) previousMinutes = time.minutes;
-      starts.push({ time: time?.value || null, text: [match[3]] });
+      starts.push({ time: time?.value || null, heading: line.slice(0, line.length - match[3].length), text: [match[3]] });
     } else if (starts.length) starts.at(-1).text.push(line);
   }
   return starts.filter(entry => entry.time && entry.text.join(" ").trim() && !/\b(istirahat|makan siang|break)\b/i.test(entry.text.join(" ")))
     .map((entry, index) => {
       const raw = entry.text.join(" ").replace(/\s+/g, " ").trim();
+      const sourceBlock = `${entry.heading}${raw}`.replace(/\s+/g, " ").trim();
       const parts = raw.split(/\s*\|\s*|\s+\/\s+/).map(part => part.trim()).filter(Boolean);
       const phoneMatch = raw.match(/(?:\+?62|0)\s?\d[\d\s().-]{7,}/);
       const phone = phoneMatch ? normalizePhone(phoneMatch[0]) : "";
@@ -69,7 +70,7 @@ export function parseScheduleNoteGroup(group, date) {
         id: `${group.id}-${index}-${textHash(raw)}`, groupId: group.id, requestId: crypto.randomUUID(), date,
         time: entry.time, time_end: estimatedEnd(entry.time, service, units), team_slot: "", groupName: group.name,
         customer, phone, address: noteAddress(parts), service, units, serviceReviewRequired, unitsReviewRequired,
-        notes: raw, raw, orderId: null,
+        notes: raw, raw, sourceBlock, orderId: null,
       };
     });
 }
@@ -95,12 +96,34 @@ export function scheduleNoteDraftForGroup(entry, group, prior = {}, presets = []
   };
 }
 
+export function scheduleNoteOrderLink(entry, group, index = 0) {
+  const links = Array.isArray(group?.planningJobLinks) ? group.planningJobLinks : [];
+  const raw = String(entry?.raw || "").replace(/\s+/g, " ").trim();
+  const sourceBlock = String(entry?.sourceBlock || "").replace(/\s+/g, " ").trim();
+  const link = links.find(item => item.entry_id === entry?.id && item.raw === raw)
+    || links.find(item => item.raw === raw && (!item.source_block || item.source_block === sourceBlock));
+  if (link) return link;
+  // Rows confirmed by the previous application have positional IDs until the
+  // forward migration backfills their source text.
+  if (!links.length && group?.planningOrderIds?.[index]) {
+    return { order_id: group.planningOrderIds[index], entry_id: entry?.id, raw };
+  }
+  return null;
+}
+
 export function scheduleNoteReviewRows(group, date, syncRows = {}) {
-  return Object.fromEntries(parseScheduleNoteGroup(group, date).flatMap(entry => {
-    const prior = syncRows[entry.id] || {};
-    const patch = Object.fromEntries(REVIEW_FIELDS.filter(field => Object.hasOwn(prior, field)).map(field => [field, prior[field]]));
+  const entries = parseScheduleNoteGroup(group, date);
+  const reviewPatch = prior => Object.fromEntries(REVIEW_FIELDS.filter(field => Object.hasOwn(prior || {}, field)).map(field => [field, prior[field]]));
+  const linkedReviews = (group.planningJobLinks || []).flatMap(link =>
+    link.entry_id && Object.keys(reviewPatch(syncRows[link.entry_id])).length
+      ? [[link.entry_id, reviewPatch(syncRows[link.entry_id])]] : []);
+  return Object.fromEntries([...linkedReviews, ...entries.flatMap((entry, index) => {
+    const link = scheduleNoteOrderLink(entry, group, index);
+    if (link?.entry_id && link.entry_id !== entry.id) return [];
+    const prior = syncRows[entry.id] || (link?.entry_id ? syncRows[link.entry_id] : null) || {};
+    const patch = reviewPatch(prior);
     return Object.keys(patch).length ? [[entry.id, patch]] : [];
-  }));
+  })]);
 }
 
 export function replaceScheduleNoteReviewRows(syncRows = {}, oldRows = {}, nextRows = {}) {
@@ -148,9 +171,19 @@ export function scheduleNoteJobsPayload(jobs) {
     date: job.date,
     time: job.time,
     time_end: job.time_end,
+    entry_id: job.id,
+    source_raw: String(job.raw || "").replace(/\s+/g, " ").trim(),
+    source_block: String(job.sourceBlock || "").replace(/\s+/g, " ").trim(),
     team_slot: String(job.team_slot || "").trim(),
     notes: [String(job.groupName || "").trim(), String(job.raw || job.notes || "").trim()].filter(Boolean).join(" — "),
   }));
+}
+
+export function applyScheduleNoteJobWithdrawal(orders, result) {
+  const affectedIds = new Set(result?.order_ids || []);
+  const cancelled = new Map((result?.orders || []).map(order => [order.id, order]));
+  return orders.flatMap(order => !affectedIds.has(order.id)
+    ? [order] : cancelled.has(order.id) ? [cancelled.get(order.id)] : []);
 }
 
 export function findScheduleNoteOrderMatches(job, orders = []) {

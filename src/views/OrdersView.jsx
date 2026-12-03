@@ -2,6 +2,8 @@ import { memo } from "react";
 import { cs } from "../theme/cs.js";
 import { statusColor, statusLabel } from "../constants/status.js";
 import { smartSearchNormalize } from "../lib/phone.js";
+import { applyScheduleNoteJobWithdrawal } from "../lib/scheduleNotePlanning.js";
+import { withdrawScheduleNoteJob } from "../data/writes.js";
 
 function OrdersView({ ordersData, setOrdersData, searchLoading, orderFilter, setOrderFilter, orderTekFilter, setOrderTekFilter, orderDateFrom, setOrderDateFrom, orderDateTo, setOrderDateTo, searchOrder, setSearchOrder, orderPage, setOrderPage, orderServiceFilter, setOrderServiceFilter, currentUser, customersData, setSelectedCustomer, setCustomerTab, setActiveMenu, setEditOrderItem, setEditOrderForm, setModalEditOrder, setModalOrder, showConfirm, showNotif, dispatchStatus, sendDispatchWA, deleteOrder, addAgentLog, auditUserName, downloadRekapHarian, triggerRekapHarian, supabase, TODAY, ORDER_PAGE_SIZE, showUndoToast, insertOrder }) {
 // ── SIM-1+2: search + teknisi filter + pagination ──
@@ -240,8 +242,20 @@ return (
                     <button onClick={() => { setEditOrderItem(o); setEditOrderForm({ customer: o.customer, phone: o.phone || "", address: o.address || "", area: o.area || "", service: o.service, type: o.type || "", units: o.units || 1, teknisi: o.teknisi, helper: o.helper || "", teknisi2: o.teknisi2 || "", helper2: o.helper2 || "", teknisi3: o.teknisi3 || "", helper3: o.helper3 || "", date: o.date, time: o.time || "09:00", status: o.status, notes: o.notes || "" }); setModalEditOrder(true); }}
                       style={{ background: cs.yellow + "22", border: "1px solid " + cs.yellow + "44", color: cs.yellow, padding: "4px 9px", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600 }}>✏️ Edit</button>
                   )}
-                  {currentUser?.role === "Owner" && (
+                  {currentUser?.role === "Owner" && !(o.source === "schedule_note" && o.status === "CANCELLED") && (
                     <button onClick={async () => {
+                      if (o.source === "schedule_note") {
+                        if (!await showConfirm({ icon: "🗑️", title: "OFF job Papan Catatan?",
+                          message: `Job ${o.customer} akan menjadi draf lagi di Papan Catatan. Job lain dalam tim tetap ON. Hanya job PENDING yang belum diproses dapat di-OFF.`,
+                          confirmText: "OFF job ini" })) return;
+                        const { data, error } = await withdrawScheduleNoteJob(supabase, o.id);
+                        if (error || !data?.note || data.note.planning_order_ids?.includes(o.id)) {
+                          showNotif("❌ Gagal OFF job: " + (error?.message || "Tautan belum terkonfirmasi")); return;
+                        }
+                        setOrdersData(previous => applyScheduleNoteJobWithdrawal(previous, data));
+                        showNotif("Job menjadi OFF di Papan Catatan; job lain tetap ON.");
+                        return;
+                      }
                       // Multi-hari: cek apakah ini induk dari pekerjaan multi-day
                       const childOrders = (ordersData || []).filter(c => c.parent_job_id === o.id && c.is_multi_day);
                       const isMultiDayParent = childOrders.length > 0;

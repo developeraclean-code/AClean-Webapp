@@ -14,7 +14,7 @@ Buka tombol **WhatsApp** dari dashboard/sidebar (Owner/Admin, pengaturan `wa_mon
 - **Buat jadwal** dan **Reorder** membuka pop-up planning di atas percakapan. Pilih tanggal, Team opsional, serta jam mulai–selesai; klik **Simpan planning** untuk membuat job. Default status **PENDING**; pelanggan dapat ditandai terkonfirmasi tanpa menunggu anggota tim. Setelah disimpan, **Lihat di Jadwal** membuka kalender mingguan per Team pada minggu pekerjaan. Tidak ada dispatch otomatis. Rincian alur, roster harian, dan reschedule: [Jadwal Team](TEAM_SCHEDULING.md).
 - Panel pembayaran menampilkan sisa invoice UNPAID, OVERDUE, dan PARTIAL_PAID. Draf pengingat memakai sisa tagihan, bukan nominal awal. Bukti pembayaran dapat diverifikasi melalui tab **Verifikasi bayar**.
 
-## Papan Catatan dan Planning Order — kandidat rilis 1 Desember 2026
+## Papan Catatan dan Planning Order — perubahan lokal 2 Desember 2026
 
 Menu **Papan Catatan** untuk Owner/Admin menampilkan buku jadwal Senin–Sabtu. Catatan
 per tim disimpan bersama melalui RPC `save_schedule_note_block`; draf browser
@@ -22,12 +22,14 @@ menjadi cadangan saat backend tidak tersedia. Tombol **Catat jadwal** pada panel
 WhatsApp membawa permintaan ke buku tersebut tanpa membuat order atau mengirim
 pesan.
 
-Setelah satu tim ditinjau, **Konfirmasi & ON** memakai RPC
-`confirm_schedule_note_team_pending` untuk membuat semua job tim berstatus
-PENDING dalam satu transaksi, tanpa dispatch WhatsApp. Nama, nomor, alamat,
-jam, layanan, unit, tim, dan teknisi wajib diperiksa. Tim ON terkunci;
-perubahan jadwal lanjutan dilakukan dari Planning Order. Pengulangan konfirmasi
-mengambil ID job yang sudah tercatat agar tidak membuat order ganda.
+Setelah pratinjau diperiksa, **Konfirmasi & ON** memakai RPC
+`confirm_schedule_note_jobs_flexible` untuk membuat job tim yang masih OFF
+berstatus PENDING dalam satu transaksi, tanpa dispatch WhatsApp. Nama, nomor,
+alamat, jam mulai dan selesai, layanan, unit, tim, dan teknisi wajib diperiksa.
+Pratinjau hanya membaca dan mengoreksi draf; order dibuat setelah tombol
+konfirmasi ditekan. Job lain dalam tim yang sudah ON tetap tertaut ke ordernya.
+Versi catatan diperiksa dalam transaksi agar pratinjau lama tidak membuat order
+ganda atau memakai teks yang berubah.
 Pilihan tim dibaca dari `team_presets`, termasuk tim yang belum memiliki order,
 serta slot historis yang masih muncul pada order yang dimuat.
 
@@ -36,8 +38,9 @@ teknisi default dari `team_presets`. Pratinjau job mengisi teknisi tersebut
 berdasarkan slot tim; koreksi manual pada popup tetap tersimpan untuk job itu.
 Saat slot diganti di popup, teknisi mengikuti preset slot yang baru. Nama ini
 adalah isian awal; penugasan sebenarnya masih dapat dirapikan di Planning Order.
-Tim tanpa teknisi preset ditandai agar dilengkapi sebelum konfirmasi. Perubahan
-ini masih di branch preview lokal, belum menjadi bukti perilaku produksi.
+Tim tanpa teknisi preset ditandai agar dilengkapi sebelum konfirmasi. Kode
+ini sudah berada di `main` pada checkpoint 2 Desember; itu belum menjadi bukti
+perilaku produksi.
 
 Simulasi lokal catatan 30 November 2026: parser menerima `jam 8.40` dan jam
 siang singkat dalam urutan harian (`jam 2` → 14.00), melewatkan istirahat,
@@ -68,14 +71,21 @@ yang sama diubah, pratinjau dihitung ulang dari teks baru. Perubahan bersamaan
 antar-admin meminta pilihan versi, bukan menimpa diam-diam.
 
 Tim baru OFF; klik ON membuka pratinjau, lalu ON baru menyala setelah
-konfirmasi membuat order PENDING. Klik OFF meminta konfirmasi pencabutan;
-RPC `withdraw_schedule_note_team` membatalkan secara atomik hanya jika semua
-order tim masih PENDING, belum berubah sejak konfirmasi, serta tanpa pengiriman,
-laporan, invoice, proyek, atau order turunan. Catatan tetap ada dan dapat
-diperbaiki lalu dikonfirmasi ulang dengan ID order baru. Order yang sudah
-diproses ditangani melalui Planning Order.
-Konfirmasi setiap tim berdiri sendiri. Order CONFIRMED historis tidak diubah
-oleh migrasi ini dan tidak dapat di-OFF dari Papan Catatan.
+konfirmasi membuat order PENDING. Tombol **OFF job ini** di pratinjau atau
+**Hapus** pada job asal Papan Catatan di Planning Order memanggil
+`withdraw_schedule_note_job`: hanya job tersebut dibatalkan, ditampilkan OFF,
+dan dapat dikoreksi lalu di-ON lagi dengan ID order baru. Sakelar tim OFF
+memanggil `withdraw_schedule_note_team_flexible` untuk membatalkan semua job
+tim dalam satu transaksi. OFF hanya diizinkan untuk order PENDING tanpa
+dispatch, laporan, invoice, proyek, atau order turunan. Pembatalan tercatat
+sebagai status CANCELLED; baris order tidak dihapus secara fisik. Penghapusan
+fisik order yang masih tertaut diblokir di database. Job ON lain tetap ON
+ketika satu job di-OFF. Baris catatan OFF dapat diubah dan baris baru dapat
+ditambah meski sebagian tim ON; teks baris job ON, termasuk jamnya, harus
+di-OFF dahulu sebelum diubah. Nama tim dapat diubah, tetapi tanggal/tim yang
+memiliki job ON tidak dapat dihapus atau dipindah. Order yang sudah diproses
+tetap dikelola dari Planning Order dan tidak dapat dikembalikan menjadi draf.
+Order CONFIRMED historis tidak diubah oleh migrasi ini.
 Pratinjau membaca Planning Order pada tanggal
 tersebut saat pratinjau dibuka dan tepat sebelum konfirmasi. Kecocokan nomor WA,
 tanggal, jam, layanan, dan unit menahan konfirmasi; order lain pada nomor WA dan
@@ -83,11 +93,15 @@ tanggal yang sama meminta tinjauan dan centang manual. Jika pembacaan gagal atau
 melebihi 1.000 order pada satu tanggal, konfirmasi ditahan. Pemeriksaan ini
 mengurangi duplikasi dari antarmuka, tetapi belum menjadi batasan unik database
 lintas semua jalur pembuatan order. Preview aman dengan data simulasi berada di
-`/preview/schedule-notes/index.html`. Migrasi forward-only
-`254_schedule_note_shared_review_and_withdrawal.sql` dan kode aplikasi ini
-masih **lokal**; belum diterapkan ke database, didorong ke GitHub, atau
-dideploy. Uji PGlite dan preview lokal menguji alur, tetapi perlu verifikasi
-skema serta peran nyata di lingkungan nonproduksi sebelum klaim siap produksi.
+`/preview/schedule-notes/index.html`. Migrasi 254 sudah ada di `main` pada
+checkpoint 2 Desember. Perubahan per-job memakai migrasi forward-only
+`256_schedule_note_individual_planning_links.sql`. Pada 3 Desember, Owner
+melaporkan migrasi 255 dan 256 berhasil dijalankan di Supabase VPS; penerapan
+dan perilaku aplikasi produksi belum diverifikasi secara independen. Migrasi 256
+menambahkan tautan per job dan menonaktifkan RPC ON/OFF lama untuk klien yang
+masih memakai versi aplikasi sebelumnya; klien itu perlu dimuat ulang setelah
+rilis kode. Uji PGlite dan unit/build lokal belum menggantikan uji peran nyata
+dan alur browser pada lingkungan yang sudah menerima rilis.
 
 ## Lima peningkatan operasional
 
