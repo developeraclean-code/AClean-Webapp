@@ -71,4 +71,28 @@ describe("customer job history", () => {
     expect(result.warning).toMatch(/lokasi maintenance/);
   });
 
+  it.each(["Owner", "Admin", "Finance"])("permits active %s to view a job without field assignment", async role => {
+    const result = await loadJobHistory(dbFor({ user_profiles: [{ id: actor, name: "Office", role, active: true }] }), actor, job.id);
+    expect(result.status).toBe(200);
+    expect(result.history.map(x => x.id)).toEqual([old.id]);
+  });
+  it.each(["Teknisi", "Helper"])("keeps old team history available for an assigned %s", async role => {
+    const current = { ...job, teknisi: "Other", assigned_members: ["Ari"] };
+    const result = await loadJobHistory(dbFor({ user_profiles: [{ id: actor, name: "Ari", role, active: true }], orders: [current, old] }), actor, job.id);
+    expect(result.status).toBe(200);
+    expect(result.history.map(x => x.id)).toEqual([old.id]);
+  });
+  it.each(["Teknisi", "Helper"])("removes History access immediately when %s is no longer assigned", async role => {
+    const current = { ...job, teknisi: "Other", assigned_members: [] };
+    const result = await loadJobHistory(dbFor({ user_profiles: [{ id: actor, name: "Ari", role, active: true }], orders: [current, old] }), actor, job.id);
+    expect(result.status).toBe(404);
+  });
+  it.each([null, "", "unknown", "Owner "])("fails closed for an unsupported or absent role %s", async role => {
+    const result = await loadJobHistory(dbFor({ user_profiles: [{ id: actor, name: "Ari", role, active: true }] }), actor, job.id);
+    expect(result.status).toBe(403);
+  });
+  it("denies access to accounts with no profile even when their name matches a field assignment", async () => {
+    expect((await loadJobHistory(dbFor({ user_profiles: [] }), actor, job.id)).status).toBe(403);
+  });
+
 });

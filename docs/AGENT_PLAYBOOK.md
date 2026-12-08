@@ -225,3 +225,7 @@ SEBELUM mengakhiri sesi. Aturan:
   eksplisit sebagai daftar "Langkah manual" — jangan dikubur di paragraf.
 - Kalau tidak yakin / asumsi → nyatakan eksplisit sebagai asumsi, jangan disajikan sebagai fakta.
 - Bahasa: ikuti bahasa user (umumnya Indonesia).
+
+### Kontrak khusus History job (8 Desember 2026)
+
+Pertahankan akses riwayat customer dan maintenance sesuai [kontrak History](CUSTOMER_JOB_HISTORY_2026-12-08.md#kontrak-akses-history--8-desember-2026), termasuk teknisi/helper yang masih ditugaskan pada job dan riwayat lokasi sama yang dikerjakan tim lain. Perubahan role/RLS/auth/penugasan harus menjalankan tes History dan memverifikasi akses dengan peran nyata; jangan meluaskan akses umum atau mencampur lokasi demi meloloskan tes.
