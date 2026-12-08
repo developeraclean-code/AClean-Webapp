@@ -66,6 +66,25 @@ describe("maintenance autolog handler — no guessed unit history", () => {
     expect(res.body).not.toHaveProperty("summary");
   });
 
+  it("menandai log yang hanya mencakup sebagian unit laporan", async () => {
+    process.env.SUPABASE_URL = "https://local.invalid";
+    process.env.SUPABASE_SERVICE_KEY = "synthetic-only";
+    const ids = ["11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"];
+    globalThis.fetch = vi.fn(async url => {
+      const table = new URL(url).pathname.split("/").pop();
+      if (table === "orders") return response([{ id: "J1", maintenance_client_id: "C1", date: "2026-12-01" }]);
+      if (table === "service_reports") return response([{ job_id: "J1", units_json: ids.map(maint_unit_id => ({ maint_unit_id })) }]);
+      if (table === "maintenance_logs") return response([{ order_id: "J1", unit_id: ids[0] }]);
+      if (table === "maintenance_clients") return response([{ id: "C1", name: "Klien" }]);
+      if (table === "maintenance_units") return response(ids.map(id => ({ id, client_id: "C1" })));
+      return response([]);
+    });
+    const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+    await maintenance({ method: "POST", body: { action: "link-audit", days: 30 }, appClaims: { role: "Owner" }, headers: {} }, res);
+    expect(res.body.incomplete_logs).toMatchObject([{ order_id: "J1", report_units: 2, log_units: 1 }]);
+    expect(res.body.summary.incomplete_logs).toBe(1);
+  });
+
   it("audit tetap menemukan order bermasalah setelah halaman pertama", async () => {
     process.env.SUPABASE_URL = "https://local.invalid";
     process.env.SUPABASE_SERVICE_KEY = "synthetic-only";
@@ -93,5 +112,32 @@ describe("maintenance autolog handler — no guessed unit history", () => {
     expect(requests.filter(request => request.table === "orders").map(request => request.offset)).toEqual([0, 1000]);
     expect(res.body.summary).toMatchObject({ missing_logs: 1, needs_unit_mapping: 1 });
     expect(res.body.needs_unit_mapping[0].order_id).toBe("JOB-1000");
+  });
+});
+
+describe('maintenance overview', () => {
+  it('refuses to show a clean overview if any source fails', async () => {
+    process.env.SUPABASE_URL = 'https://local.invalid';
+    process.env.SUPABASE_SERVICE_KEY = 'synthetic-only';
+    globalThis.fetch = vi.fn(async url => response([], !String(url).includes('maintenance_followups')));
+    const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+    const oldError = console.error; console.error = vi.fn();
+    try { await maintenance({ method: 'POST', body: { action: 'overview' }, appClaims: { role: 'Owner' }, headers: {} }, res); }
+    finally { console.error = oldError; }
+    expect(res.statusCode).toBeGreaterThanOrEqual(500);
+    expect(res.body).not.toHaveProperty('overview');
+  });
+  it('reads all pages and flags active units missing a schedule', async () => {
+    process.env.SUPABASE_URL = 'https://local.invalid';
+    process.env.SUPABASE_SERVICE_KEY = 'synthetic-only';
+    globalThis.fetch = vi.fn(async url => {
+      const parsed = new URL(url); const offset = Number(parsed.searchParams.get('offset'));
+      if (parsed.pathname.endsWith('/maintenance_units')) return response(offset === 0 ? Array.from({ length: 500 }, () => ({ client_id: 'C', status: 'active', next_service_date: '2099-01-01' })) : [{ client_id: 'C', status: 'active', next_service_date: null }]);
+      return response([]);
+    });
+    const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+    await maintenance({ method: 'POST', body: { action: 'overview' }, appClaims: { role: 'Owner' }, headers: {} }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.overview.C).toMatchObject({ units: 501, missing_schedule: 1 });
   });
 });

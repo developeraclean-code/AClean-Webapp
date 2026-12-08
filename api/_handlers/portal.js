@@ -149,26 +149,32 @@ export async function maintenance(req, res) {
         // total/overdue, temuan open, tunggakan invoice. Frontend gabung by id.
         if (action === "overview") {
           const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10); // WIB
-          const [uRes, fRes, iRes, oRes] = await Promise.all([
-            fetch(REST("maintenance_units?select=client_id,status,next_service_date&limit=5000"), { headers }),
-            fetch(REST("maintenance_followups?select=client_id,status&status=in.(open,scheduled,in_progress)&limit=2000"), { headers }),
-            // SEMUA invoice outstanding (bukan cuma yang ber-maintenance_client_id) —
-            // atribusi klien juga via order job_id, SAMA dgn list-invoices, supaya angka
-            // cockpit = angka panel Tunggakan di dalam klien (jangan dua kebenaran).
-            fetch(REST("invoices?select=job_id,maintenance_client_id,total,status,remaining_amount,paid_amount&status=in.(UNPAID,OVERDUE,PARTIAL_PAID)&limit=2000"), { headers }),
-            fetch(REST("orders?select=id,maintenance_client_id&maintenance_client_id=not.is.null&limit=5000"), { headers }),
+          const readOverview = async (query) => {
+            const rows = []; const pageSize = 500; const maxRows = 10000;
+            for (let offset = 0; offset < maxRows; offset += pageSize) {
+              const response = await fetch(REST(`${query}&order=id.asc&limit=${pageSize}&offset=${offset}`), { headers });
+              if (!response.ok) throw new Error("Ringkasan maintenance tidak lengkap; coba muat ulang");
+              const page = await response.json();
+              if (!Array.isArray(page)) throw new Error("Respons ringkasan maintenance tidak valid");
+              rows.push(...page);
+              if (page.length < pageSize) return rows;
+            }
+            throw new Error("Ringkasan maintenance melewati batas data; hubungi admin");
+          };
+          const [units, fus, invs, ords] = await Promise.all([
+            readOverview("maintenance_units?select=client_id,status,next_service_date"),
+            readOverview("maintenance_followups?select=client_id,status&status=in.(open,scheduled,in_progress)"),
+            readOverview("invoices?select=job_id,maintenance_client_id,total,status,remaining_amount,paid_amount&status=in.(UNPAID,OVERDUE,PARTIAL_PAID)"),
+            readOverview("orders?select=id,maintenance_client_id&maintenance_client_id=not.is.null"),
           ]);
-          const units = uRes.ok ? await uRes.json() : [];
-          const fus = fRes.ok ? await fRes.json() : [];
-          const invs = iRes.ok ? await iRes.json() : [];
-          const ords = oRes.ok ? await oRes.json() : [];
           const orderClient = new Map(ords.map(o => [o.id, o.maintenance_client_id]));
           const by = {};
-          const g = (id) => (by[id] = by[id] || { units: 0, overdue: 0, followups: 0, tunggakan: 0, tunggakan_n: 0 });
+          const g = (id) => (by[id] = by[id] || { units: 0, overdue: 0, followups: 0, tunggakan: 0, tunggakan_n: 0, missing_schedule: 0 });
           units.forEach(u => {
             if (!u.client_id) return;
             const c = g(u.client_id);
             if (u.status !== "retired" && u.status !== "nonaktif") c.units++;
+            if (!["retired", "nonaktif", "baru"].includes(u.status) && !u.next_service_date) c.missing_schedule++;
             // Overdue termasuk unit rusak/perlu_perbaikan — justru paling butuh perhatian.
             // Dikecualikan: retired/nonaktif (keluar armada) & baru (belum mulai siklus).
             if (!["retired", "nonaktif", "baru"].includes(u.status) && u.next_service_date && u.next_service_date < today) c.overdue++;
@@ -220,8 +226,13 @@ export async function maintenance(req, res) {
           // 2) Laporan VERIFIED dalam window (units_json untuk cek maint_unit_id)
           const verifiedReports = await jPaged(`service_reports?status=eq.VERIFIED&date=gte.${since}&select=job_id,total_units,units_json`, 6000);
           const repByJob = {}; verifiedReports.forEach(r => { if (!repByJob[r.job_id]) repByJob[r.job_id] = r; });
-          // 3) maintenance_logs dalam window → order mana yang sudah punya log
-          const logsRows = await jPaged(`maintenance_logs?service_date=gte.${since}&select=order_id`, 10000);
+          // Include all logs for the orders in the window, even if their service date differs.
+          const logsRows = [];
+          for (let i = 0; i < linkedOrders.length; i += 100) {
+            const ids = linkedOrders.slice(i, i + 100).map(o => o.id).filter(Boolean);
+            if (!ids.length) continue;
+            logsRows.push(...await jPaged(`maintenance_logs?order_id=in.(${ids.map(encodeURIComponent).join(",")})&select=order_id,unit_id&order=id.asc`, 10000));
+          }
           const loggedOrders = new Set(logsRows.map(l => l.order_id).filter(Boolean));
           // 4) Clients (untuk nama & phone variants)
           const clients = await jPaged(`maintenance_clients?select=id,name,pic_phone`, 3000);
@@ -246,6 +257,17 @@ export async function maintenance(req, res) {
           const missing_logs = linkedOrders
             .filter(o => repByJob[o.id] && _arr(repByJob[o.id].units_json).length > 0 && !loggedOrders.has(o.id))
             .map(o => ({ order_id: o.id, customer: o.customer, client: clientName[o.maintenance_client_id] || "?", client_id: o.maintenance_client_id, service: o.service, date: o.date, status: o.status }));
+
+          // A partial or stale autolog must not look complete just because one log exists.
+          const logUnitsByOrder = new Map();
+          logsRows.forEach(l => { if (l.order_id) { const ids = logUnitsByOrder.get(l.order_id) || []; ids.push(String(l.unit_id || "").toLowerCase()); logUnitsByOrder.set(l.order_id, ids); } });
+          const incomplete_logs = linkedOrders.filter(o => repByJob[o.id] && loggedOrders.has(o.id)).flatMap(o => {
+            const reportIds = _arr(repByJob[o.id].units_json).map(u => String(u?.maint_unit_id || "").trim().toLowerCase());
+            const logIds = logUnitsByOrder.get(o.id) || [];
+            if (!reportIds.length || reportIds.some(id => !id) || new Set(reportIds).size !== reportIds.length) return [];
+            if (reportIds.length === logIds.length && new Set(logIds).size === logIds.length && reportIds.every(id => logIds.includes(id))) return [];
+            return [{ order_id: o.id, customer: o.customer, client: clientName[o.maintenance_client_id] || "?", client_id: o.maintenance_client_id, service: o.service, date: o.date, report_units: reportIds.length, log_units: logIds.length, has_logs: true }];
+          });
 
           // === Temuan B: link lemah — sudah ada log TAPI laporan punya unit tanpa maint_unit_id ===
           // (dicatat lewat pencocokan posisi yang rawan salah AC)
@@ -311,8 +333,8 @@ export async function maintenance(req, res) {
 
           return res.status(200).json({
             window_days: days,
-            summary: { missing_logs: missing_logs.length, weak_links: weak_links.length, needs_unit_mapping: needs_unit_mapping.length, unverified: unverified.length, invoice_unlinked: invoice_unlinked.length, unlinked_candidates: unlinked_candidates.length },
-            missing_logs, weak_links, needs_unit_mapping, unverified, invoice_unlinked, unlinked_candidates,
+            summary: { incomplete_logs: incomplete_logs.length, missing_logs: missing_logs.length, weak_links: weak_links.length, needs_unit_mapping: needs_unit_mapping.length, unverified: unverified.length, invoice_unlinked: invoice_unlinked.length, unlinked_candidates: unlinked_candidates.length },
+            incomplete_logs, missing_logs, weak_links, needs_unit_mapping, unverified, invoice_unlinked, unlinked_candidates,
           });
         }
 

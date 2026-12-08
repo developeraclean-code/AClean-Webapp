@@ -1,0 +1,9 @@
+# Maintenance: perbaikan keandalan — 8 Desember 2026
+
+Paket aplikasi lokal ini memperbaiki ringkasan yang sebelumnya dapat terlihat bersih saat data gagal dibaca, serta menunjukkan unit tanpa jadwal dan PIC kosong. Ringkasan membaca halaman data dan gagal tertutup bila respons tidak lengkap atau melampaui batas. Label hijau hanya menyatakan tidak ada indikator masalah yang terdeteksi, bukan jaminan kesehatan aset.
+
+Impor CSV menerima koma dan baris baru dalam kolom berkutip, memvalidasi baris sebelum penyimpanan, dan menyimpan satu per satu. Kegagalan menghentikan impor dan meminta operator memeriksa hasil tersimpan sebelum mengulang; respons yang terputus tidak menjamin baris terakhir gagal. Foto log manual yang gagal memiliki antrean retry dan harus diselesaikan atau dibuang secara sengaja sebelum simpan. Foto riwayat yang tidak dapat ditampilkan diberi penanda tanpa menyimpulkan objek terhapus.
+
+Di layar maintenance, aksi perusahaan dan unit diubah menjadi nonaktifkan/arsipkan agar sejarah tetap tersedia. Endpoint hapus lama masih ada untuk kompatibilitas; ini belum menjadi pengaman database terhadap pemanggil lama atau akses langsung. Pemeriksa link kini juga membandingkan unit laporan dengan log yang tercatat dan menampilkan perbedaan untuk audit manual. Audit tetap berbatas jendela waktu dan ukuran permintaan; hasilnya bukan audit menyeluruh semua objek R2.
+
+Belum diselesaikan: autolog lintas permintaan belum menggunakan transaksi/idempotensi database yang menjamin retry serentak tidak menggandakan log; retry otomatis jangan ditambahkan sampai skema, fungsi, hak akses, dan data target diverifikasi. Penyelesaian dan monitoring follow-up/jadwal yang gagal juga masih perlu diuji. Pemeriksaan DB VPS baca-saja pada sesi ini gagal karena SSH timeout; tidak ada migrasi atau perubahan data produksi. Belum ada audit fisik objek foto, browser dengan akun teknisi/helper nyata, atau pengukuran keberhasilan operasional yang membuktikan skor 90%.

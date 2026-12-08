@@ -1057,7 +1057,7 @@ function TabMaintLink({ apiHeaders, onNavigate }) {
 
   const load = async () => {
     if (!apiHeaders) { setErr("Auth header tidak tersedia."); return; }
-    setLoading(true); setErr("");
+    setLoading(true); setErr(""); setData(null);
     try {
       const h = await apiHeaders();
       const resp = await fetch("/api/maintenance", {
@@ -1076,6 +1076,7 @@ function TabMaintLink({ apiHeaders, onNavigate }) {
 
   const s = data?.summary || {};
   const totalIssues = data ? new Set([
+    ...(data.incomplete_logs || []).map(r => r.order_id),
     ...(data.missing_logs || []).map(r => r.order_id),
     ...(data.needs_unit_mapping || []).map(r => r.order_id),
     ...(data.unverified || []).map(r => r.order_id),
@@ -1122,13 +1123,20 @@ function TabMaintLink({ apiHeaders, onNavigate }) {
           {loading ? "⏳" : "🔄"}
         </button>
         <span style={{ fontSize: 11, color: cs.muted, marginLeft: "auto" }}>
-          <b style={{ color: totalIssues ? "#ef4444" : "#22c55e" }}>{totalIssues} perlu tindakan</b>
+          <b style={{ color: totalIssues ? "#ef4444" : "#22c55e" }}>{data ? `${totalIssues} perlu tindakan` : "Audit belum tersedia"}</b>
         </span>
       </div>
 
       {err && <div style={{ fontSize: 11, color: "#ef4444" }}>⚠ {err}</div>}
       {!data ? <Empty msg={loading ? "⏳ Memindai..." : "—"} /> : (
         <>
+          <Section
+            title="🔴 History unit tidak lengkap atau berbeda"
+            hint="Bandingkan unit laporan dan log yang ada; jangan menimpa riwayat otomatis."
+            color="#ef4444"
+            rows={data.incomplete_logs || []}
+            render={(r) => card(r.order_id, `${r.customer} — ${r.client}`, `${r.order_id} · ${r.date} · ${r.log_units}/${r.report_units} log`, "audit manual", "#ef4444", "maintenance", { clientId: r.client_id, orderId: r.order_id })}
+          />
           <Section
             title="🔴 History unit kosong (laporan VERIFIED, 0 log)"
             hint="Pekerjaan selesai & terverifikasi tapi belum tercatat ke unit mana pun. Pilih unit di order lalu verifikasi ulang laporan."

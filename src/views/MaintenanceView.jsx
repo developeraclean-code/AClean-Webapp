@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } fro
 import { cs } from "../theme/cs.js";
 import { unitHealth, borosRanking, BOROS_LEVEL_GANTI, HEALTH_META } from "../lib/maintenanceHealth.js";
 import { daysUntil } from "../lib/dateTime.js";
+import { parseMaintenanceCsv } from "../lib/maintenanceCsv.js";
 import { checkMaintenanceOrderOverlap, formatOverlapWarning } from "../lib/checkMaintenanceOrderOverlap.js";
 import UnitTrendModal from "./UnitTrendModal.jsx";
 import { MAINT_AC_TYPES, MAINT_AC_TYPE_LABELS, normalizeMaintenanceAcType, isVrvType, capacityPkNumber } from "../lib/maintenanceAcTypes.js";
@@ -233,9 +234,10 @@ export default function MaintenanceView({
   }, [apiFetch]);
 
   // T3: overview lintas-klien — { [client_id]: {units, overdue, followups, tunggakan, tunggakan_n} }
-  const [overview, setOverview] = useState({});
+  const [overview, setOverview] = useState(null);
   const loadClients = useCallback(async () => {
     setLoading(true);
+    setOverview(null);
     try {
       const [j, ov] = await Promise.all([
         call("list-clients"),
@@ -299,9 +301,9 @@ export default function MaintenanceView({
   };
 
   const deleteClient = async (c) => {
-    const ok = await showConfirm({ title: "Hapus perusahaan?", message: `Hapus "${c.name}" beserta semua unit dan history-nya? Tindakan tidak bisa diurungkan.` });
+    const ok = await showConfirm({ title: "Nonaktifkan perusahaan?", message: `Nonaktifkan kontrak ${c.name}? Data unit dan riwayat tetap tersimpan. Akses portal dikelola terpisah.` });
     if (!ok) return;
-    try { await call("delete-client", { id: c.id }); await loadClients(); setSel(null); showNotif("✅ Perusahaan dihapus"); }
+    try { await call("update-client", { id: c.id, contract_status: "inactive" }); await loadClients(); setSel(null); showNotif("✅ Perusahaan dinonaktifkan"); }
     catch (e) { showNotif("❌ " + e.message); }
   };
 
@@ -434,7 +436,7 @@ function IssueChip({ icon, text, color }) {
   );
 }
 
-function ClientCard({ c, ov, contractDays, contractWarn, hasIssue, openClient, setClientModal, deleteClient, isOwner }) {
+function ClientCard({ c, ov, contractDays, contractWarn, hasIssue, incomplete, openClient, setClientModal, deleteClient, isOwner }) {
   return (
     <div style={{ ...card, padding: 14, cursor: "pointer" }} onClick={() => openClient(c)}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
@@ -447,7 +449,7 @@ function ClientCard({ c, ov, contractDays, contractWarn, hasIssue, openClient, s
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
           <button onClick={e => { e.stopPropagation(); setClientModal(c); }} style={miniBtn} title="Edit perusahaan">✏️</button>
-          {isOwner && <button onClick={e => { e.stopPropagation(); deleteClient(c); }} style={{ ...miniBtn, color: cs.red }} title="Hapus perusahaan">🗑</button>}
+          {isOwner && <button onClick={e => { e.stopPropagation(); deleteClient(c); }} style={{ ...miniBtn, color: cs.red }} title="Nonaktifkan perusahaan">⏸</button>}
         </div>
       </div>
 
@@ -460,7 +462,8 @@ function ClientCard({ c, ov, contractDays, contractWarn, hasIssue, openClient, s
         {c.contract_value && <span>{fmtRp(c.contract_value)}/thn</span>}
       </div>
 
-      {/* Badge masalah — HANYA muncul kalau ada, dipisah garis dari info statis */}
+      {incomplete && <div style={{ color: cs.yellow || "#eab308", fontSize: 11, marginTop: 8 }}>⚠ {!ov ? "Ringkasan tidak tersedia" : [ov.missing_schedule ? `${ov.missing_schedule} unit tanpa jadwal` : "", !c.pic_name ? "PIC belum diisi" : ""].filter(Boolean).join(" · ")}</div>}
+      {/* Badge masalah */}
       {hasIssue && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 9, paddingTop: 9, borderTop: "1px solid " + cs.border }}>
           {ov?.overdue > 0 && <IssueChip icon="🔴" text={`${ov.overdue} PM lewat`} color={cs.red} />}
@@ -473,19 +476,21 @@ function ClientCard({ c, ov, contractDays, contractWarn, hasIssue, openClient, s
   );
 }
 
-function ClientListGrouped({ clients, overview, openClient, setClientModal, deleteClient, isOwner }) {
+export function ClientListGrouped({ clients, overview, openClient, setClientModal, deleteClient, isOwner }) {
   const rows = useMemo(() => clients.map(c => {
-    const ov = overview[c.id];
+    const ov = overview ? (overview[c.id] || {}) : null;
     const contractDays = daysUntil(c.contract_end_date);
     const contractWarn = contractDays !== null && contractDays <= 30;
     const overdue = ov?.overdue || 0, followups = ov?.followups || 0, tunggakanN = ov?.tunggakan_n || 0;
+    const incomplete = !overview || (ov?.missing_schedule || 0) > 0 || !c.pic_name;
     // Skor urutan urgensi — bukan nilai bisnis, cuma penentu tampil paling atas.
     const score = overdue * 3 + followups * 2 + tunggakanN * 2 + (contractWarn ? 1 : 0);
-    return { c, ov, contractDays, contractWarn, hasIssue: score > 0, score };
+    return { c, ov, contractDays, contractWarn, incomplete, hasIssue: score > 0, score };
   }), [clients, overview]);
 
   const perluTindakan = rows.filter(r => r.hasIssue).sort((a, b) => b.score - a.score);
-  const kondisiBaik = rows.filter(r => !r.hasIssue).sort((a, b) => a.c.name.localeCompare(b.c.name));
+  const incompleteRows = rows.filter(r => !r.hasIssue && r.incomplete);
+  const kondisiBaik = rows.filter(r => !r.hasIssue && !r.incomplete).sort((a, b) => a.c.name.localeCompare(b.c.name));
 
   const totOverdue = perluTindakan.reduce((s, r) => s + (r.ov?.overdue || 0), 0);
   const totFu = perluTindakan.reduce((s, r) => s + (r.ov?.followups || 0), 0);
@@ -518,10 +523,14 @@ function ClientListGrouped({ clients, overview, openClient, setClientModal, dele
         </div>
       )}
 
+      {incompleteRows.length > 0 && <div style={{ marginBottom: 22 }}>
+        <div style={{ color: cs.yellow || "#eab308", fontWeight: 700, marginBottom: 10 }}>⚠ Data perlu dilengkapi / diperiksa ({incompleteRows.length})</div>
+        <div style={grid}>{incompleteRows.map(r => <ClientCard key={r.c.id} {...r} openClient={openClient} setClientModal={setClientModal} deleteClient={deleteClient} isOwner={isOwner} />)}</div>
+      </div>}
       {kondisiBaik.length > 0 && (
         <div>
           <div style={{ fontSize: 13, fontWeight: 800, color: cs.green, marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>
-            🟢 Kondisi Baik <span style={{ color: cs.muted, fontWeight: 400 }}>({kondisiBaik.length})</span>
+            🟢 Tidak Ada Indikator Masalah <span style={{ color: cs.muted, fontWeight: 400 }}>({kondisiBaik.length})</span>
           </div>
           <div style={grid}>
             {kondisiBaik.map(r => (
@@ -659,7 +668,7 @@ function ClientHeader({ sel, units, logs, call, showNotif, isOwner, onEdit, onDe
               {exporting ? "⏳ Export…" : "📊 Export Excel"}
             </button>
             <button onClick={onEdit} style={{ ...btnGhost, padding: "6px 12px", fontSize: 12 }}>✏️ Edit</button>
-            {isOwner && <button onClick={onDelete} style={{ ...btnGhost, padding: "6px 12px", fontSize: 12, color: cs.red, borderColor: cs.red + "55" }}>🗑 Hapus</button>}
+            {isOwner && <button onClick={onDelete} style={{ ...btnGhost, padding: "6px 12px", fontSize: 12, color: cs.red, borderColor: cs.red + "55" }}>⏸ Nonaktifkan</button>}
           </div>
         </div>
       </div>
@@ -827,9 +836,9 @@ function UnitsTab({ focusCode = '', sel, units, setUnits, logs = [], call, showN
   };
 
   const del = async (u) => {
-    const ok = await showConfirm({ title: "Hapus unit?", message: `Hapus ${u.unit_code} beserta semua history-nya?` });
+    const ok = await showConfirm({ title: "Arsipkan unit?", message: `Arsipkan ${u.unit_code}? Riwayat tetap tersimpan dan unit tidak dihitung PM aktif.` });
     if (!ok) return;
-    try { await call("delete-unit", { id: u.id }); setUnits(prev => prev.filter(x => x.id !== u.id)); showNotif("✅ Unit dihapus"); }
+    try { const j = await call("save-units", { client_id: sel.id, units: [{ ...u, status: "retired" }] }); const saved = j.units?.[0]; if (!saved) throw new Error("Hasil penyimpanan belum terkonfirmasi"); setUnits(prev => prev.map(x => x.id === u.id ? saved : x)); showNotif("✅ Unit diarsipkan"); }
     catch (e) { showNotif("❌ " + e.message); }
   };
 
@@ -1042,7 +1051,7 @@ function UnitsTab({ focusCode = '', sel, units, setUnits, logs = [], call, showN
                       <button onClick={() => setQrUnit(u)} style={miniBtn} title="QR Unit">QR</button>
                       <button onClick={() => setEdit(u)} style={miniBtn} title="Edit">✏️</button>
                       {u.status !== "retired" && <button onClick={() => setGantiUnit(u)} style={miniBtn} title="Ganti unit AC (retire lama + daftarkan pengganti)">♻️</button>}
-                      {isOwner && <button onClick={() => del(u)} style={{ ...miniBtn, color: cs.red }}>🗑</button>}
+                      {isOwner && <button onClick={() => del(u)} title="Arsipkan unit" style={{ ...miniBtn, color: cs.red }}>📦</button>}
                     </div>
                   )}
                 </div>
@@ -1353,25 +1362,33 @@ function UnitQrModal({ unit, sel, onClose }) {
 
 const CSV_COLUMNS = ["unit_code", "location", "brand", "ac_type", "capacity_pk", "refrigerant", "status", "service_interval_months"];
 
-function CsvImportModal({ sel, call, setUnits, showNotif, onClose }) {
+export function CsvImportModal({ sel, call, setUnits, showNotif, onClose }) {
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   const parseCsv = (text) => {
-    const lines = text.trim().split(/\r?\n/);
-    if (lines.length < 2) { setErr("CSV minimal 1 baris header + 1 baris data"); return; }
-    const header = lines[0].split(",").map(h => h.trim().toLowerCase().replace(/"/g, ""));
+    let lines;
+    try { lines = parseMaintenanceCsv(text); } catch (error) { setRows(null); setErr(error.message); return; }
+    if (lines.length < 2) { setRows(null); setErr("CSV minimal 1 baris header + 1 baris data"); return; }
+    const header = lines[0].map(h => h.trim().toLowerCase().replace(/^\ufeff/, ""));
+    if (!header.includes("unit_code") || new Set(header).size !== header.length) { setRows(null); setErr("Header unit_code wajib dan tidak boleh ada header ganda"); return; }
     const parsed = [];
     for (let i = 1; i < lines.length; i++) {
-      if (!lines[i].trim()) continue;
-      const cols = lines[i].split(",").map(c => c.trim().replace(/^"|"$/g, ""));
+      if (lines[i].every(c => !c.trim())) continue;
+      const cols = lines[i].map(c => c.trim());
+      if (cols.length !== header.length) { setRows(null); setErr(`Baris ${i + 1}: jumlah kolom tidak sesuai header`); return; }
       const row = {};
       header.forEach((h, idx) => { row[h] = cols[idx] || ""; });
-      if (!row.unit_code) continue;
+      if (!row.unit_code) { setRows(null); setErr(`Baris ${i + 1}: unit_code wajib`); return; }
+      if (parsed.some(x => x.unit_code.toLowerCase() === row.unit_code.toLowerCase())) { setRows(null); setErr(`Baris ${i + 1}: kode unit ganda dalam file`); return; }
       const acType = normalizeMaintenanceAcType(row.ac_type || "split");
       if (!acType) { setRows(null); setErr(`Baris ${i + 1}: tipe AC "${row.ac_type}" tidak dikenal; tidak diubah otomatis menjadi Split Wall.`); return; }
+      if (row.status && !STATUSES.includes(row.status)) { setRows(null); setErr(`Baris ${i + 1}: status tidak dikenal`); return; }
+      if (row.refrigerant && !REFRIGERANTS.includes(row.refrigerant)) { setRows(null); setErr(`Baris ${i + 1}: refrigerant tidak dikenal`); return; }
+      if (row.service_interval_months && (!Number.isInteger(Number(row.service_interval_months)) || Number(row.service_interval_months) <= 0)) { setRows(null); setErr(`Baris ${i + 1}: interval harus bilangan bulat positif`); return; }
       const capacity = capacityPkNumber(row.capacity_pk);
+      if (row.capacity_pk && capacity == null) { setRows(null); setErr(`Baris ${i + 1}: kapasitas tidak valid`); return; }
       if (isVrvType(acType) && capacity == null) { setRows(null); setErr(`Baris ${i + 1}: kapasitas VRV wajib angka positif.`); return; }
       parsed.push({
         unit_code: row.unit_code,
@@ -1385,7 +1402,7 @@ function CsvImportModal({ sel, call, setUnits, showNotif, onClose }) {
         client_id: sel.id,
       });
     }
-    if (!parsed.length) { setErr("Tidak ada baris valid ditemukan (kolom unit_code wajib ada)"); return; }
+    if (!parsed.length) { setRows(null); setErr("Tidak ada baris valid ditemukan (kolom unit_code wajib ada)"); return; }
     setRows(parsed); setErr("");
   };
 
@@ -1400,21 +1417,22 @@ function CsvImportModal({ sel, call, setUnits, showNotif, onClose }) {
   const doImport = async () => {
     if (!rows?.length) return;
     setBusy(true);
+    let savedCount = 0;
     try {
-      const BATCH = 20;
-      let allSaved = [];
-      for (let i = 0; i < rows.length; i += BATCH) {
-        const j = await call("save-units", { client_id: sel.id, units: rows.slice(i, i + BATCH) });
-        allSaved = allSaved.concat(j.units || []);
+      for (const row of rows) {
+        const j = await call("save-units", { client_id: sel.id, units: [row] });
+        if (!j.units?.[0]?.id) throw new Error("Respons penyimpanan tidak lengkap");
+        const saved = j.units[0];
+        savedCount++;
+        setUnits(prev => [...prev.filter(u => u.id !== saved.id), saved].sort((a, b) => a.unit_code.localeCompare(b.unit_code)));
       }
-      setUnits(prev => {
-        const map = new Map(prev.map(u => [u.id, u]));
-        allSaved.forEach(u => map.set(u.id, u));
-        return [...map.values()].sort((a, b) => a.unit_code.localeCompare(b.unit_code));
-      });
-      showNotif(`✅ ${allSaved.length} unit berhasil diimport`);
+      showNotif(`✅ ${savedCount} unit berhasil diimport`);
       onClose();
-    } catch (e) { showNotif("❌ " + e.message); setBusy(false); }
+    } catch (e) {
+      setRows(null);
+      setErr(`${savedCount} unit terkonfirmasi tersimpan. Baris berikutnya belum dapat dipastikan: ${e.message}. Tutup dan muat ulang daftar; periksa kode sebelum mengimpor sisa data. Jangan ulang seluruh file.`);
+      setBusy(false);
+    }
   };
 
   return (
@@ -1552,10 +1570,7 @@ function HistoryTab({ units, logs, setLogs, sel, call, showNotif, showConfirm, i
                         {photos.length > 0 && (
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
                             {photos.map((p, i) => (
-                              <a key={i} href={`/api/foto?key=${encodeURIComponent(p)}`} target="_blank" rel="noreferrer"
-                                style={{ width: 72, height: 54, borderRadius: 7, overflow: "hidden", display: "block", border: "1px solid " + cs.border }}>
-                                <img alt="foto" src={`/api/foto?key=${encodeURIComponent(p)}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                              </a>
+                              <MaintenanceLogPhoto key={`${p}-${i}`} photo={p} />
                             ))}
                           </div>
                         )}
@@ -1568,7 +1583,7 @@ function HistoryTab({ units, logs, setLogs, sel, call, showNotif, showConfirm, i
         );
       })}
       {addFor && (
-        <LogModal unit={addFor} apiFetch={apiFetch} sel={sel} onClose={() => setAddFor(null)} onSave={async (payload) => {
+        <LogModal unit={addFor} apiFetch={apiFetch} showNotif={showNotif} sel={sel} onClose={() => setAddFor(null)} onSave={async (payload) => {
           try {
             const j = await call("create-log", { ...payload, unit_id: addFor.id, client_id: sel.id });
             setLogs(p => [j.log, ...p]);
@@ -1581,7 +1596,20 @@ function HistoryTab({ units, logs, setLogs, sel, call, showNotif, showConfirm, i
   );
 }
 
-function LogModal({ unit, apiFetch, sel, onClose, onSave }) {
+function MaintenanceLogPhoto({ photo }) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const src = `/api/foto?key=${encodeURIComponent(photo)}`;
+  return <div style={{ width: 72, minHeight: 54 }}>
+    {failed ? <button type="button" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}
+      title="Foto tidak dapat dibaca; coba lagi" style={{ ...miniBtn, color: cs.red, fontSize: 10 }}>⚠ Foto gagal<br />Coba lagi</button>
+      : <a href={src} target="_blank" rel="noreferrer" style={{ width: 72, height: 54, borderRadius: 7, overflow: "hidden", display: "block", border: "1px solid " + cs.border }}>
+        <img key={attempt} alt="Foto riwayat" src={src} onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      </a>}
+  </div>;
+}
+
+export function LogModal({ unit, apiFetch, showNotif, sel, onClose, onSave }) {
   const [f, setF] = useState({
     service_date: new Date().toISOString().slice(0, 10),
     service_type: "Cuci Rutin",
@@ -1600,29 +1628,41 @@ function LogModal({ unit, apiFetch, sel, onClose, onSave }) {
   });
   const removeMat = (i) => setF(p => ({ ...p, materials: p.materials.filter((_, idx) => idx !== i) }));
 
-  const pickPhotos = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
+  const [failedPhotos, setFailedPhotos] = useState([]);
+  const uploadPhotos = async (files) => {
+    if (!files.length || uploading) return;
     setUploading(true);
     const keys = [];
-    for (const file of files.slice(0, 5)) {
-      try {
-        const b64 = await new Promise((res, rej) => {
-          const r = new FileReader();
-          r.onload = () => res(r.result);
-          r.onerror = rej;
-          r.readAsDataURL(file);
-        });
-        const resp = await apiFetch("/api/upload-foto", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ base64: b64, filename: file.name, mimeType: file.type, folder: `maintenance/${sel.id}` }),
-        });
-        const j = await resp.json().catch(() => ({}));
-        if (j.key) keys.push(j.key);
-      } catch (e2) { console.warn("upload foto gagal:", e2.message); }
-    }
-    setF(p => ({ ...p, photos: [...p.photos, ...keys] }));
-    setUploading(false);
+    const failed = [];
+    try {
+      for (const file of files) {
+        try {
+          const b64 = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+          const response = await apiFetch("/api/upload-foto", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ base64: b64, filename: file.name, mimeType: file.type, folder: `maintenance/${sel.id}` }),
+          });
+          const result = await response.json().catch(() => ({}));
+          if (response.ok && result.key) keys.push(result.key);
+          else failed.push(file);
+        } catch { failed.push(file); }
+      }
+      setF(p => ({ ...p, photos: [...p.photos, ...keys] }));
+      setFailedPhotos(failed);
+      if (failed.length) showNotif(`⚠ ${failed.length} foto belum tersimpan. Coba ulang atau hapus dari antrean.`);
+    } finally { setUploading(false); }
+  };
+  const pickPhotos = (event) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    const room = Math.max(0, 5 - f.photos.length);
+    if (files.length > room) showNotif(`⚠ Maksimal 5 foto; ${files.length - room} foto tidak dipilih.`);
+    uploadPhotos(files.slice(0, room));
   };
 
   const removePhoto = (idx) => setF(p => ({ ...p, photos: p.photos.filter((_, i) => i !== idx) }));
@@ -1681,7 +1721,14 @@ function LogModal({ unit, apiFetch, sel, onClose, onSave }) {
             ))}
           </div>
         )}
-        {f.photos.length < 5 && (
+        {failedPhotos.length > 0 && <div role="alert" style={{ color: cs.red, fontSize: 12, marginBottom: 8 }}>
+          Foto belum tersimpan: {failedPhotos.map(file => file.name).join(", ")}
+          <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+            <button type="button" disabled={uploading} onClick={() => uploadPhotos(failedPhotos)} style={miniBtn}>Coba ulang foto gagal</button>
+            <button type="button" disabled={uploading} onClick={() => setFailedPhotos([])} style={miniBtn}>Hapus foto gagal dari antrean</button>
+          </div>
+        </div>}
+        {f.photos.length < 5 && failedPhotos.length === 0 && (
           <label style={{ display: "inline-block", cursor: "pointer" }}>
             <input type="file" accept="image/*" multiple onChange={pickPhotos} style={{ display: "none" }} />
             <span style={{ ...miniBtn, color: uploading ? cs.muted : cs.text, display: "inline-block" }}>
@@ -1693,7 +1740,7 @@ function LogModal({ unit, apiFetch, sel, onClose, onSave }) {
 
       <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "flex-end" }}>
         <button onClick={onClose} style={btnGhost}>Batal</button>
-        <button onClick={() => onSave(f)} disabled={uploading} style={{ ...btn, opacity: uploading ? .5 : 1 }}>Simpan</button>
+        <button onClick={() => onSave(f)} disabled={uploading || failedPhotos.length > 0} style={{ ...btn, opacity: uploading || failedPhotos.length ? .5 : 1 }}>Simpan</button>
       </div>
     </Overlay>
   );
@@ -3549,6 +3596,7 @@ function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
 
   const load = useCallback(() => {
     setLoading(true);
+    setData(null);
     call("link-audit", { days })
       .then(setData)
       .catch(e => showNotif("❌ " + e.message))
@@ -3579,6 +3627,7 @@ function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
   };
 
   const mine = {
+    incomplete_logs: (data?.incomplete_logs || []).filter(r => r.client_id === sel.id),
     missing_logs: (data?.missing_logs || []).filter(r => r.client_id === sel.id),
     needs_unit_mapping: (data?.needs_unit_mapping || []).filter(r => r.client_id === sel.id),
     weak_links: (data?.weak_links || []).filter(r => r.client_id === sel.id),
@@ -3629,12 +3678,13 @@ function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
           <option value={3650}>Semua</option>
         </select>
         <button onClick={load} disabled={loading} style={btnGhost}>{loading ? "⏳" : "🔄"}</button>
-        <span style={{ fontSize: 11, marginLeft: "auto", color: total ? cs.red : cs.green, fontWeight: 700 }}>{total} perlu tindakan</span>
+        <span style={{ fontSize: 11, marginLeft: "auto", color: total ? cs.red : cs.green, fontWeight: 700 }}>{data ? `${total} perlu tindakan` : "Audit belum tersedia"}</span>
       </div>
       {!data ? <div style={{ color: cs.muted, padding: 20 }}>{loading ? "⏳ Memindai…" : "—"}</div> : (
         <>
           <Sec title="🔴 Unit laporan perlu ID" hint="Semua unit aktual harus punya ID registry yang unik. Log lama tidak dihapus otomatis; audit manual bila sudah ada riwayat." color={cs.red}
             rows={mine.needs_unit_mapping} render={r => mapRow(r, `${r.units_no_id} kosong · ${r.units_duplicate_id} ganda · ${r.units_unknown_id} tidak dikenal · ${r.units_other_client} beda klien`, cs.red)} />
+          <Sec title="🔴 History unit tidak lengkap atau berbeda" hint="Bandingkan laporan dan log; jangan menimpa riwayat otomatis." color={cs.red} rows={mine.incomplete_logs} render={r => mapRow(r, `${r.log_units}/${r.report_units} log`, cs.red)} />
           <Sec title="🔴 History unit kosong" hint="Laporan VERIFIED ber-unit tapi 0 log. Petakan setiap unit ke registry dan konfirmasi identitasnya." color={cs.red}
             rows={mine.missing_logs} render={r => mapRow(r, "0 log", cs.red)} />
           <Sec title="🟠 Order belum di-link (HP cocok)" hint="HP order cocok PIC perusahaan tapi belum ditautkan. Klik Tautkan untuk menautkan ke perusahaan ini." color={cs.yellow}
