@@ -347,8 +347,7 @@ return (
                     🗺️ Maps
                   </button>
                   <button onClick={() => {
-                    const cu = customersData.find(c => c.name === o.customer);
-                    setHistoryPreview(cu || { name: o.customer, phone: o.phone, address: o.address });
+                    setHistoryPreview({ jobId: o.id });
                   }}
                     style={{
                       background: cs.accent + "18", border: "1px solid " + cs.accent + "44",
@@ -588,8 +587,7 @@ return (
                           )}
                           {isTekRole && (
                             <button onClick={() => {
-                              const cu = customersData.find(c => c.name === o.customer);
-                              setHistoryPreview(cu || { name: o.customer, phone: o.phone, address: o.address });
+                              setHistoryPreview({ jobId: o.id });
                             }}
                               style={{
                                 background: cs.accent + "18", border: "1px solid " + cs.accent + "44",

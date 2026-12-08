@@ -4871,15 +4871,12 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
       {/* ══════════════════════════════════════════════════════ */}
       {/* ══ MODAL HISTORY PREVIEW — Teknisi view-only ══ */}
       <Suspense fallback={null}>
-        <CustomerHistoryModal
+        {historyPreview && <CustomerHistoryModal
           customer={historyPreview}
           onClose={() => setHistoryPreview(null)}
-          ordersData={ordersData}
-          laporanReports={laporanReports}
-          invoicesData={invoicesData}
-          customersData={customersData}
+          apiFetch={_apiFetch}
           fotoSrc={fotoSrc}
-        />
+        />}
       </Suspense>
 
       {/* ══ CONFIRM MODAL — ganti semua window.confirm() ══ */}

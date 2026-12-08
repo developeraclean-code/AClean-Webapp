@@ -4,7 +4,7 @@ import AbsenBanner from "./AbsenBanner.jsx";
 import KasbonWidget from "./KasbonWidget.jsx";
 import ExpenseInputWidget from "./ExpenseInputWidget.jsx";
 import { findDelayedFieldReports, isFieldOrderAssigned } from "../lib/fieldReportWorkflow.js";
-import { normalizePhone, samePhone } from "../lib/phone.js";
+import { normalizePhone } from "../lib/phone.js";
 import { scheduleEndDate, scheduleTouchesDate } from "../lib/scheduleTime.js";
 import { ORDER_DONE_STATUSES } from "../constants/status.js";
 import {
@@ -30,7 +30,7 @@ const STATUS_CONFIG = {
   CONTINUED: { label: "Lanjut Hari Berikut", color: "#f59e0b", bg: "#f59e0b22" },
 };
 
-function TechMobileView({ currentUser, ordersData, setOrdersData, laporanReports, TODAY, openLaporanModal, openJobReport, materialsBroughtMap, updateOrderStatus, supabase, auditUserName, showNotif, setActiveMenu, apiHeaders, kasbonProps, expenseProps, customersData, setHistoryPreview, onFieldQueued, fieldSyncInfo }) {
+function TechMobileView({ currentUser, ordersData, setOrdersData, laporanReports, TODAY, openLaporanModal, openJobReport, materialsBroughtMap, updateOrderStatus, supabase, auditUserName, showNotif, setActiveMenu, apiHeaders, kasbonProps, expenseProps, setHistoryPreview, onFieldQueued, fieldSyncInfo }) {
   const myName = currentUser?.name || "";
   const userKey = fieldUserKey(currentUser);
   const [updating, setUpdating] = useState(null); // order.id sedang diupdate
@@ -181,15 +181,9 @@ function TechMobileView({ currentUser, ordersData, setOrdersData, laporanReports
     window.open(`https://wa.me/${num}`, "_blank");
   };
 
-  // History customer — sama seperti tombol di menu Jadwal (CustomerHistoryModal
-  // via setHistoryPreview di App). Cari baris customer utk match akurat (customer_id),
-  // fallback objek minimal dari order.
+  // Identitas job diverifikasi server sebelum riwayat customer dibaca.
   const openHistory = (order) => {
-    const orderName = String(order.customer || "").trim().toLowerCase();
-    const cu = (customersData || []).find(c => order.customer_id && c.id === order.customer_id)
-      || (customersData || []).find(c => samePhone(c.phone, order.phone))
-      || (customersData || []).find(c => String(c.name || "").trim().toLowerCase() === orderName);
-    setHistoryPreview?.(cu || { name: order.customer, phone: order.phone, address: order.address });
+    setHistoryPreview?.({ jobId: order.id });
   };
 
   // Sticky CTA: ada job ON_SITE?

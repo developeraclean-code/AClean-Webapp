@@ -5,6 +5,7 @@ import { customerVouchers, validateVoucher, claimVoucher, adminVouchers, cancelV
 import { monitor } from "./_handlers/monitor.js";
 import { paymentMediaHealth } from "./_payment-health.js";
 import { paymentMediaManualUpload, paymentMediaRecover, paymentMediaRetry } from "./_payment-recovery.js";
+import { customerJobHistory } from "./_customer-job-history.js";
 import { customerStatus, submitRating, generateCustomerToken } from "./_handlers/customer.js";
 import { testConnection, setWaProvider, health, getLlmConfig, getApiToken, manageUser } from "./_handlers/auth-token.js";
 import { projectDelete, maintenance, mPortal, projectPortal } from "./_handlers/portal.js";
@@ -29,6 +30,7 @@ const HANDLERS = {
   "apply-invoice-voucher": applyInvoiceVoucher,
   "admin-vouchers": adminVouchers,
   "cancel-voucher": cancelVoucher,
+  "customer-job-history": customerJobHistory,
   "customer-status": customerStatus,
   "submit-rating": submitRating,
   "generate-customer-token": generateCustomerToken,

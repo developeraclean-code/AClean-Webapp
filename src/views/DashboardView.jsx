@@ -354,8 +354,7 @@ if (role === "Teknisi" || role === "Helper") {
                       );
                     })()}
                     <button onClick={() => {
-                      const cu = customersData.find(c => c.name === o.customer);
-                      setHistoryPreview(cu || { name: o.customer, phone: o.phone, address: o.address });
+                      setHistoryPreview({ jobId: o.id });
                     }}
                       style={{ background: cs.card, border: "1px solid " + cs.border, color: cs.muted, padding: "7px 14px", borderRadius: 7, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>🕐 Riwayat</button>
                   </div>

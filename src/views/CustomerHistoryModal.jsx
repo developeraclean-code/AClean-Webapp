@@ -1,19 +1,29 @@
 import { cs } from "../theme/cs.js";
-import { buildCustomerHistory } from "../lib/customers.js";
+import { useEffect, useState } from "react";
 import { statusLabel } from "../constants/status.js";
 
 // Modal preview Riwayat Pekerjaan customer (read-only).
-// Diekstrak dari App.jsx (Fase 0 refactor) — perilaku identik.
-// `customer` = objek customer yg dipreview (null = tutup). `fotoSrc` dioper
-// dari App.jsx (butuh proxy R2). Data riwayat dihitung via buildCustomerHistory.
-export default function CustomerHistoryModal({
-  customer, onClose,
-  ordersData, laporanReports, invoicesData, customersData,
-  fotoSrc,
-}) {
+// Riwayat dimuat berdasarkan job yang telah diverifikasi oleh server.
+export default function CustomerHistoryModal({ customer, onClose, apiFetch, fotoSrc }) {
+  const [state, setState] = useState({ jobId: null, loading: true, error: "", customer: null, history: [], warning: "" });
+  const jobId = customer?.jobId;
+  useEffect(() => {
+    if (!jobId) return;
+    let cancelled = false;
+    setState({ jobId, loading: true, error: "", customer: null, history: [], warning: "" });
+    apiFetch("/api/customer-job-history", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId }) })
+      .then(async response => {
+        const result = await response.json();
+        if (!response.ok || !Array.isArray(result.history)) throw new Error(result.error || "Riwayat gagal dimuat. Coba lagi.");
+        if (!cancelled) setState({ jobId, loading: false, error: "", customer: result.customer, history: result.history, warning: result.warning || "" });
+      })
+      .catch(error => { if (!cancelled) setState({ jobId, loading: false, error: error.message || "Riwayat gagal dimuat. Coba lagi.", customer: null, history: [], warning: "" }); });
+    return () => { cancelled = true; };
+  }, [jobId]); // apiFetch is recreated by App; only a new job restarts the request.
   if (!customer) return null;
-  const cu = customer;
-  const hist = buildCustomerHistory(cu, ordersData, laporanReports, invoicesData, customersData);
+  const view = state.jobId === jobId ? state : { loading: true, error: "", customer: null, history: [], warning: "" };
+  const cu = view.customer || {};
+  const hist = view.history;
 
   return (
     <div style={{
@@ -33,7 +43,7 @@ export default function CustomerHistoryModal({
         }}>
           <div>
             <div style={{ fontWeight: 800, fontSize: 15, color: cs.text }}>📋 Riwayat Pekerjaan</div>
-            <div style={{ fontSize: 12, color: cs.muted, marginTop: 2 }}>{cu.name} · {hist.length}x servis</div>
+            <div style={{ fontSize: 12, color: cs.muted, marginTop: 2 }}>{cu.name || "Riwayat customer"}{!view.loading && !view.error ? ` · ${hist.length}x pekerjaan` : ""}</div>
           </div>
           <button onClick={onClose}
             style={{ background: "none", border: "none", color: cs.muted, fontSize: 24, cursor: "pointer" }}>×</button>
@@ -46,10 +56,13 @@ export default function CustomerHistoryModal({
           📍 {(cu.address || cu.area || "-").slice(0, 50)}
           {hist[0] && <span style={{ marginLeft: 12 }}>🕐 Terakhir: {hist[0].date}</span>}
         </div>
+        {view.warning && <div role="status" style={{ padding: "8px 18px", color: cs.yellow, fontSize: 11 }}>{view.warning}</div>}
         {/* List history */}
         <div style={{ overflowY: "auto", flex: 1 }}>
-          {hist.length === 0
-            ? <div style={{ padding: "32px", textAlign: "center", color: cs.muted, fontSize: 13 }}>Belum ada riwayat servis</div>
+          {view.loading ? <div style={{ padding: 32, textAlign: "center", color: cs.muted }}>Memuat riwayat…</div>
+            : view.error ? <div role="alert" style={{ padding: 32, textAlign: "center", color: cs.muted }}>{view.error}</div>
+            : hist.length === 0
+            ? <div style={{ padding: "32px", textAlign: "center", color: cs.muted, fontSize: 13 }}>Tidak ditemukan riwayat untuk lokasi ini</div>
             : hist.map((h, hi) => (
               <div key={hi} style={{ borderBottom: "1px solid " + cs.border + "33" }}>
                 {/* Job header */}
