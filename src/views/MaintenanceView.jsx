@@ -3587,11 +3587,12 @@ export function PriceTab({ sel, call, showNotif, showConfirm, isOwner }) {
 }
 
 // ─────────── CEK LINK TAB (audit per perusahaan, reuse link-audit) ───────────
-function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
+export function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [days, setDays] = useState(365);
   const [linkingId, setLinkingId] = useState(null);
+  const [retryingId, setRetryingId] = useState(null);
   const [mapOrder, setMapOrder] = useState(null); // { order_id } untuk modal Petakan Unit
 
   const load = useCallback(() => {
@@ -3626,6 +3627,19 @@ function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
     finally { setLinkingId(null); }
   };
 
+  const retryAutolog = async (r) => {
+    setRetryingId(r.order_id);
+    try {
+      const result = await call("autolog-from-order", { order_id: r.order_id });
+      if (result.needs_unit_selection || result.needs_manual_review || (!result.created && result.reason !== "sudah ter-log lengkap")) {
+        throw new Error(result.message || result.reason || "Hasil belum dapat dipastikan");
+      }
+      showNotif(result.created ? `✅ ${result.created} riwayat unit tersimpan` : "✅ Riwayat sudah tercatat lengkap");
+      load();
+    } catch (e) { showNotif(`❌ Riwayat belum terkonfirmasi: ${e.message}. Periksa hasil sebelum mencoba lagi.`); }
+    finally { setRetryingId(null); }
+  };
+
   const mine = {
     incomplete_logs: (data?.incomplete_logs || []).filter(r => r.client_id === sel.id),
     missing_logs: (data?.missing_logs || []).filter(r => r.client_id === sel.id),
@@ -3653,7 +3667,7 @@ function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
     </div>
   );
   // Baris dengan tombol "Petakan Unit" (untuk History kosong & Link lemah).
-  const mapRow = (r, badge, bc) => (
+  const mapRow = (r, badge, bc, allowRetry = false) => (
     <div key={r.order_id} id={focusOrderId === r.order_id ? `maintenance-link-${r.order_id}` : undefined}
       style={{ display: "grid", gridTemplateColumns: "1fr auto auto", alignItems: "center", gap: 8, padding: "8px 12px", background: cs.surface, border: focusOrderId === r.order_id ? `1px solid ${cs.accent}` : "1px solid transparent", borderRadius: 8, fontSize: 11 }}>
       <div>
@@ -3663,7 +3677,10 @@ function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
       <span style={{ color: bc, fontWeight: 800, fontSize: 10, whiteSpace: "nowrap" }}>{badge}</span>
       {r.has_logs
         ? <span style={{ color: cs.yellow, fontSize: 10 }}>Audit manual log lama</span>
-        : <button onClick={() => setMapOrder({ order_id: r.order_id, customer: r.customer })} style={{ ...btn, fontSize: 11, padding: "6px 10px" }}>🔧 Petakan Unit</button>}
+        : <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {allowRetry && !(mine.needs_unit_mapping || []).some(x => x.order_id === r.order_id) && <button onClick={() => retryAutolog(r)} disabled={retryingId !== null} style={{ ...btn, fontSize: 11, padding: "6px 10px" }}>{retryingId === r.order_id ? "⏳ Mencatat…" : "↻ Catat riwayat"}</button>}
+          <button onClick={() => setMapOrder({ order_id: r.order_id, customer: r.customer })} style={{ ...btn, fontSize: 11, padding: "6px 10px" }}>🔧 Petakan Unit</button>
+        </div>}
     </div>
   );
 
@@ -3686,7 +3703,7 @@ function LinkTab({ sel, units, call, showNotif, showConfirm, focusOrderId }) {
             rows={mine.needs_unit_mapping} render={r => mapRow(r, `${r.units_no_id} kosong · ${r.units_duplicate_id} ganda · ${r.units_unknown_id} tidak dikenal · ${r.units_other_client} beda klien`, cs.red)} />
           <Sec title="🔴 History unit tidak lengkap atau berbeda" hint="Bandingkan laporan dan log; jangan menimpa riwayat otomatis." color={cs.red} rows={mine.incomplete_logs} render={r => mapRow(r, `${r.log_units}/${r.report_units} log`, cs.red)} />
           <Sec title="🔴 History unit kosong" hint="Laporan VERIFIED ber-unit tapi 0 log. Petakan setiap unit ke registry dan konfirmasi identitasnya." color={cs.red}
-            rows={mine.missing_logs} render={r => mapRow(r, "0 log", cs.red)} />
+            rows={mine.missing_logs} render={r => mapRow(r, "0 log", cs.red, true)} />
           <Sec title="🟠 Order belum di-link (HP cocok)" hint="HP order cocok PIC perusahaan tapi belum ditautkan. Klik Tautkan untuk menautkan ke perusahaan ini." color={cs.yellow}
             rows={mine.unlinked_candidates} render={r => (
               <div key={r.order_id} id={focusOrderId === r.order_id ? `maintenance-link-${r.order_id}` : undefined}

@@ -965,7 +965,7 @@ export async function maintenance(req, res) {
         if (action === "autolog-from-order") {
           if (!body.order_id) return res.status(400).json({ error: "order_id wajib" });
           // Ambil order (sumber kebenaran field maintenance)
-          const oRes = await fetch(REST("orders?id=eq." + encodeURIComponent(body.order_id) + "&select=id,phone,customer,maintenance_client_id,maintenance_unit_ids,teknisi,service,date"), { headers });
+          const oRes = await fetch(REST("orders?id=eq." + encodeURIComponent(body.order_id) + "&select=id,phone,customer,maintenance_client_id,maintenance_unit_ids,teknisi,service,date,updated_at"), { headers });
           const oRows = await oRes.json();
           if (!Array.isArray(oRows) || !oRows.length) return res.status(404).json({ error: "Order tidak ditemukan" });
           const order = oRows[0];
@@ -985,7 +985,7 @@ export async function maintenance(req, res) {
           const _arr = (v) => { if (Array.isArray(v)) return v; if (typeof v === "string") { try { const p = JSON.parse(v); return Array.isArray(p) ? p : []; } catch { return []; } } return []; };
           let report = null;
           try {
-            const rpRes = await fetch(REST("service_reports?job_id=eq." + encodeURIComponent(order.id) + "&status=eq.VERIFIED&select=units_json,foto_urls,fotos,materials_json,total_freon&order=updated_at.desc&limit=1"), { headers });
+            const rpRes = await fetch(REST("service_reports?job_id=eq." + encodeURIComponent(order.id) + "&status=eq.VERIFIED&select=units_json,foto_urls,fotos,materials_json,total_freon,updated_at&order=updated_at.desc&limit=1"), { headers });
             if (!rpRes.ok) return res.status(502).json({ error: "Gagal membaca laporan VERIFIED; riwayat tidak diubah" });
             const rp = await rpRes.json();
             if (Array.isArray(rp) && rp.length) report = rp[0];
@@ -1015,20 +1015,6 @@ export async function maintenance(req, res) {
               fetch(REST("invoices?id=eq." + encodeURIComponent(iv2[0].id)), { method: "PATCH", headers: { ...headers, Prefer: "return=minimal" }, body: JSON.stringify({ maintenance_client_id: clientId }) }).catch(() => {});
             }
           } catch (_) {}
-
-          // Idempotency: sudah ada log utk order ini? (cek SETELAH invoice linking)
-          const exRes = await fetch(REST("maintenance_logs?order_id=eq." + encodeURIComponent(order.id) + "&select=id,unit_id&limit=100"), { headers });
-          if (!exRes.ok) return res.status(502).json({ error: "Gagal memeriksa log lama; riwayat tidak diubah" });
-          const ex = await exRes.json();
-          if (Array.isArray(ex) && ex.length) {
-            const loggedIds = ex.map(log => String(log.unit_id || ""));
-            const complete = loggedIds.length === unitIds.length
-              && new Set(loggedIds).size === loggedIds.length
-              && loggedIds.every(id => unitIds.includes(id));
-            return res.status(200).json(complete
-              ? { skipped: true, reason: "sudah ter-log lengkap" }
-              : { skipped: true, needs_manual_review: true, reason: "log lama tidak sama dengan unit aktual; tidak ditimpa otomatis" });
-          }
 
           // ── Perkaya log dari laporan + invoice (visi "1-stop all-in") ──
           // 1) Laporan teknisi (sudah di-fetch lebih awal di atas): foto + material level-laporan.
@@ -1183,85 +1169,30 @@ export async function maintenance(req, res) {
               created_by: body.created_by || "auto-verify",
             };
           });
-          const r = await fetch(REST("maintenance_logs"), { method: "POST", headers: { ...headers, Prefer: "return=representation" }, body: JSON.stringify(rows) });
-          if (!r.ok) return res.status(400).json({ error: "Gagal auto-log", detail: await r.text() });
-          const createdLogs = await r.json();
-
-          // Auto-detect followup dari description tiap log
-          const FOLLOWUP_DETECT = [
-            { re: /bocor|bocoran|kebocoran|freon\s*habis|leak/i,        type: "bocor_freon",      priority: "high"   },
-            { re: /kapasitor|kondensator|capacitor/i,                    type: "kapasitor_rusak",  priority: "high"   },
-            { re: /kompresor|compressor/i,                               type: "kompresor_lemah",  priority: "high"   },
-            { re: /drain.*(mampet|buntu)|mampet.*drain|saluran.*buntu/i, type: "drain_tersumbat",  priority: "normal" },
-            { re: /pcb\s*rusak|modul\s*rusak|board\s*rusak/i,           type: "pcb_rusak",        priority: "high"   },
-            { re: /filter.*(buntu|kotor|ganti)/i,                        type: "filter_buntu",     priority: "normal" },
-            { re: /fan[\s-]?motor|motor[\s-]?kipas/i,                    type: "fan_motor_lemah",  priority: "normal" },
-            { re: /indikasi|perlu\s*perbaikan|butuh\s*perbaikan|perlu\s*diganti/i, type: "lainnya", priority: "normal" },
+          // Compute the issue once; RPC commits all logs, follow-ups and schedule
+          // trigger effects together under the order/asset locks.
+          const rules = [
+            [/bocor|bocoran|kebocoran|freon\s*habis|leak/i, "bocor_freon"],
+            [/kapasitor|kondensator|capacitor/i, "kapasitor_rusak"],
+            [/kompresor|compressor/i, "kompresor_lemah"],
+            [/drain.*(mampet|buntu)|mampet.*drain|saluran.*buntu/i, "drain_tersumbat"],
+            [/pcb\s*rusak|modul\s*rusak|board\s*rusak/i, "pcb_rusak"],
+            [/filter.*(buntu|kotor|ganti)/i, "filter_buntu"],
+            [/fan[\s-]?motor|motor[\s-]?kipas/i, "fan_motor_lemah"],
+            [/indikasi|perlu\s*perbaikan|butuh\s*perbaikan|perlu\s*diganti/i, "lainnya"],
           ];
-          const followupRows = [];
-          for (const log of createdLogs) {
-            const desc = log.description || "";
-            const svcDate = log.service_date;
-            for (const rule of FOLLOWUP_DETECT) {
-              if (rule.re.test(desc)) {
-                followupRows.push({
-                  unit_id:     log.unit_id,
-                  client_id:   log.client_id,
-                  log_id:      log.id,
-                  issue_type:  rule.type,
-                  description: desc,
-                  found_date:  svcDate,
-                  found_by:    log.technician || null,
-                  status:      "open",
-                  priority:    rule.priority,
-                });
-                break; // 1 log → max 1 followup (issue paling spesifik)
-              }
-            }
-          }
-          let followupsCreated = 0;
-          if (followupRows.length > 0) {
-            // ON CONFLICT DO NOTHING — hindari duplikat jika autolog dipanggil ulang
-            const fRes = await fetch(
-              REST("maintenance_followups"),
-              { method: "POST", headers: { ...headers, Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(followupRows) }
-            );
-            if (fRes.ok) followupsCreated = (await fRes.json()).length;
-            else console.warn("[autolog] followup insert warn:", await fRes.text());
-          }
-
-          // ── T1: roda PPM maju — roll jadwal semua unit yang tercatat servis ──
-          const svcDateRoll = order.date || new Date().toISOString().slice(0, 10);
-          await rollUnitSchedule(unitPairs.map(p => p.uid), svcDateRoll);
-
-          // ── T1: auto-close temuan yang order-nya ini (follow-up → order → verified) ──
-          // Temuan dibuatkan order via tombol "Buat Order" (order_id tersimpan);
-          // begitu laporan order diverifikasi (autolog jalan) → temuan otomatis tuntas.
-          let followupsClosed = 0;
-          try {
-            const fuQ = "maintenance_followups?order_id=eq." + encodeURIComponent(order.id) + "&status=in.(open,scheduled,in_progress)";
-            const fuChk = await fetch(REST(fuQ + "&select=id"), { headers });
-            const fuOpen = await fuChk.json();
-            if (Array.isArray(fuOpen) && fuOpen.length) {
-              const fuUpd = await fetch(REST(fuQ), {
-                method: "PATCH", headers: { ...headers, Prefer: "return=representation" },
-                body: JSON.stringify({
-                  status: "done", resolved_date: svcDateRoll,
-                  resolved_by: order.teknisi || "auto-verify",
-                  resolution: "Selesai via order " + order.id + " (laporan terverifikasi)",
-                }),
-              });
-              if (fuUpd.ok) followupsClosed = (await fuUpd.json()).length;
-              else console.warn("[autolog] auto-close followup warn:", await fuUpd.text());
-            }
-          } catch (e) { console.warn("[autolog] auto-close followup gagal (non-blocking):", e.message); }
-
-          return res.status(200).json({
-            created: createdLogs.length,
-            followups_created: followupsCreated,
-            followups_closed: followupsClosed,
-            enriched: { photos: repFotos.length, units_detail: repUnits.length },
+          const atomicRows = rows.map(row => ({ ...row, followup_issue: rules.find(([re]) => re.test(row.description || ""))?.[1] || null }));
+          const atomic = await fetch(REST("rpc/maintenance_autolog_atomic_260"), {
+            method: "POST", headers,
+            body: JSON.stringify({ p_order_id: order.id, p_order_updated_at: order.updated_at || null, p_report_units: repUnits, p_report_updated_at: report?.updated_at || null, p_rows: atomicRows,
+              p_actor: req.appClaims?.name || "auto-verify" }),
           });
+          const result = await atomic.json().catch(() => ({}));
+          if (!atomic.ok) return res.status(atomic.status === 404 ? 503 : 409).json({
+            error: atomic.status === 404 ? "Autolog atomik belum tersedia; riwayat belum diubah. Periksa migrasi 260." : "Autolog belum terkonfirmasi; muat ulang dan periksa Monitoring.",
+          });
+          if (!result || (result.created == null && result.skipped !== true)) return res.status(502).json({ error: "Hasil autolog belum dapat dipastikan; periksa Monitoring sebelum mencoba ulang." });
+          return res.status(200).json({ ...result, enriched: { photos: repFotos.length, units_detail: repUnits.length } });
         }
 
         // ── CONTRACTS ──────────────────────────────────────────────────

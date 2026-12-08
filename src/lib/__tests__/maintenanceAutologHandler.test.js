@@ -50,6 +50,31 @@ describe("maintenance autolog handler — no guessed unit history", () => {
     expect(requests.some(request => request.path.endsWith("/maintenance_logs"))).toBe(false);
   });
 
+  it.each([true, false])("penyimpanan valid hanya melalui RPC atomik, termasuk jika RPC tidak tersedia", async available => {
+    process.env.SUPABASE_URL = "https://local.invalid";
+    process.env.SUPABASE_SERVICE_KEY = "synthetic-only";
+    const uid = "11111111-1111-1111-1111-111111111111";
+    const requests = [];
+    globalThis.fetch = vi.fn(async (url, options = {}) => {
+      const parsed = new URL(url); const path = parsed.pathname; const method = options.method || "GET";
+      requests.push({ path, method, body: options.body ? JSON.parse(options.body) : null });
+      if (path.endsWith("/orders")) return response([{ id: "JOB-1", service: "Cleaning", maintenance_client_id: "C-1", teknisi: "Fixture", date: "2026-12-08", updated_at: "2026-12-08T00:00:00Z" }]);
+      if (path.endsWith("/service_reports")) return response([{ units_json: [{ maint_unit_id: uid, unit_no: 1, kondisi_setelah: ["bocor"] }], foto_urls: [], fotos: [], materials_json: [], updated_at: "2026-12-08T00:00:00Z" }]);
+      if (path.endsWith("/maintenance_units")) return response([{ id: uid, client_id: "C-1", unit_code: "AC1" }]);
+      if (path.endsWith("/invoices")) return response([]);
+      if (path.endsWith("/rpc/maintenance_autolog_atomic_260")) return available ? response({ created: 1, followups_created: 1 }) : { ...response({}, false), status: 404 };
+      throw new Error("Unexpected endpoint: " + path);
+    });
+    const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+    await maintenance({ method: "POST", body: { action: "autolog-from-order", order_id: "JOB-1" }, appClaims: { role: "Owner", name: "Fixture" }, headers: {} }, res);
+    expect(res.statusCode).toBe(available ? 200 : 503);
+    const rpc = requests.find(r => r.path.endsWith("/rpc/maintenance_autolog_atomic_260"));
+    expect(rpc.body.p_order_updated_at).toBe("2026-12-08T00:00:00Z");
+    expect(rpc.body.p_report_updated_at).toBe("2026-12-08T00:00:00Z");
+    expect(rpc.body.p_rows[0]).toMatchObject({ unit_id: uid, followup_issue: "bocor_freon" });
+    expect(requests.some(r => r.path.endsWith("/maintenance_logs") && r.method !== "GET")).toBe(false);
+  });
+
   it("gagal membaca audit tidak tampil sebagai nol temuan", async () => {
     process.env.SUPABASE_URL = "https://local.invalid";
     process.env.SUPABASE_SERVICE_KEY = "synthetic-only";

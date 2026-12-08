@@ -29,3 +29,11 @@ test('foto gagal mencegah simpan sampai berhasil dicoba ulang', async ({ page })
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Simpan', exact: true })).toBeEnabled();
 });
+
+
+test('riwayat kosong dapat dicatat ulang melalui Cek Link', async ({ page }) => {
+  await page.getByRole('button', { name: 'Cek link' }).click();
+  await expect(page.getByText('JOB-FIXTURE', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Catat riwayat' }).click();
+  await expect(page.getByRole('status')).toContainText('1 riwayat unit tersimpan');
+});
