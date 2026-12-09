@@ -1,0 +1,7 @@
+# Pratinjau bonus harian tim — 9 Desember 2026
+
+Kandidat ini hanya menampilkan simulasi di tab Komisi berdasarkan data job dan invoice yang sudah dapat dibaca di aplikasi. Mulai tanggal job 1 November 2026; hanya invoice PAID, dikelompokkan berdasarkan tanggal dan susunan anggota. Ambang inklusif: Rp1.250.000 → Rp50.000; Rp1.750.000 → Rp100.000; Rp2.500.000 → Rp150.000. Ambil satu jenjang tertinggi dan bagi rata anggota. Dasar invoice gabungan dialokasikan lewat `buildBonusBillingBases`; jika tidak jelas, kelompok ditahan untuk tinjauan.
+
+HPP harus diketik untuk simulasi dan hanya berada di memori browser. HPP historis otomatis belum tersedia: pemeriksaan agregat produksi 9 Desember menemukan `unit_cost` pada transaksi inventori tertaut belum terisi untuk 530 job lunas yang diperiksa; sumber lain belum diverifikasi. Angka belum dicatat sebagai bonus, tidak masuk Komisi Saya/payroll, tidak punya status pembayaran, dan tidak membayar apa pun. Input hilang ketika bulan diubah atau halaman dimuat ulang. Fungsi ini tidak mengubah database. Bonus per job tetap memakai alur sebelumnya.
+
+Tahap berikutnya memerlukan perancangan dan pengujian penyimpanan idempoten per tanggal/tim, pemeriksaan HPP historis, masa tunggu 30 hari, hak akses dan alur pencairan. Jangan menyimpulkan simulasi ini sudah memenuhi fungsi pencatatan/pembayaran. Rilis aplikasi ini tidak memerlukan migrasi; belum ada pemeriksaan browser atau perhitungan dengan data nyata sesudah deploy.

@@ -706,7 +706,7 @@ export const fetchMyBonuses = (supabase, userName, limit = 50) =>
 // menggugurkan job lintas hari dan mencocokkan komplain per pelanggan.
 export const fetchOrdersWithoutBonus = (supabase, periodStart, periodEnd) => fetchBonusPeriodPages(() =>
   supabase.from("orders")
-    .select("id,date,customer,customer_id,service,units,teknisi,teknisi2,teknisi3,helper,helper2,helper3,invoice_id,status,is_multi_day,parent_job_id,day_number,is_team_split,job_group_id")
+    .select("id,date,customer,customer_id,service,units,teknisi,teknisi2,teknisi3,helper,helper2,helper3,invoice_id,status,is_multi_day,parent_job_id,day_number,is_team_split,job_group_id,assigned_members")
     .gte("date", periodStart)
     .lte("date", periodEnd)
     .in("status", ORDER_DONE_STATUSES)

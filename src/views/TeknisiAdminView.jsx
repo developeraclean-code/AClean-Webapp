@@ -12,6 +12,7 @@ import {
   daysSinceBonusDate as daysSinceDate, effBonusStatus,
 } from "../lib/bonus.js";
 import { buildBonusRekap } from "../lib/bonusRekap.js";
+import { buildDailyTeamBonusPreview } from "../lib/dailyTeamBonus.js";
 import { scopedBonusInvoice, validateBonusBillingEntries } from "../lib/bonusBilling.js";
 import { loadBonusBillingContext, loadBonusHppInventory } from "../lib/bonusBillingReads.js";
 import { saveScopedOrderBonuses } from "../lib/bonusBillingWrites.js";
@@ -726,6 +727,20 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
 
   useEffect(() => { if (subTab === "payroll") loadPayroll(); }, [subTab, loadPayroll]);
   useEffect(() => { if (subTab === "komisi" || subTab === "rekap") loadBonuses(); }, [subTab, loadBonuses]);
+
+  // Review-only HPP inputs never write financial data and reset with the month.
+  const [dailyReviewHpp, setDailyReviewHpp] = useState({});
+  useEffect(() => { setDailyReviewHpp({}); }, [bonusMonth]);
+  const dailyPreview = useMemo(() => buildDailyTeamBonusPreview({
+    orders: periodOrders, bases: periodBillingBases, invoices: periodInvMap,
+    costForInvoice: ({ order }) => {
+      const raw = dailyReviewHpp[order.id];
+      const value = Number(raw);
+      return raw !== undefined && raw !== '' && Number.isFinite(value) && value >= 0
+        ? { total: value, missing: [] }
+        : { total: 0, missing: [{ reason: "HPP historis belum diperiksa" }] };
+    },
+  }), [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp]);
 
   // Rekap bulanan siap-cetak (dibangun dari data yang sama dengan tab Komisi).
   const bonusRekap = useMemo(() => buildBonusRekap({
@@ -1709,6 +1724,24 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
               <button onClick={() => setBonusMonth(todayYearMonth())} style={{ padding: "6px 12px", borderRadius: 6, background: cs.surface, border: "1px solid " + cs.border, color: cs.accent, cursor: "pointer", fontSize: 13 }}>Bulan Ini</button>
               <button onClick={loadBonuses} disabled={loadingBonus} style={{ padding: "6px 12px", borderRadius: 6, background: cs.surface, border: "1px solid " + cs.border, color: cs.accent, cursor: "pointer", fontSize: 13 }}>🔄 Refresh</button>
             </div>
+
+            {bonusMonth >= "2026-11" && <section style={{ background: cs.surface, borderRadius: 10, padding: 14, border: "1px solid " + cs.border }}>
+              <div style={{ fontWeight: 800, fontSize: 14, color: cs.accent }}>Bonus omzet bersih harian tim — pratinjau</div>
+              <p style={{ fontSize: 11, color: cs.muted }}>Invoice lunas per tanggal job, dikurangi HPP material; tim berbeda susunan dihitung terpisah. Pratinjau saja: isi HPP historis untuk memeriksa hitungan. Angka tidak disimpan, tidak menjadi bonus, dan tidak dibayarkan. HPP otomatis belum tersedia.</p>
+              {loadingBonus && <div>Memuat dasar perhitungan…</div>}
+              {!loadingBonus && !bonusLoadError && dailyPreview && <>
+                {dailyPreview.issues.map(issue => <div key={issue.orderId} style={{color:cs.yellow,fontSize:11}}>{issue.orderId}: {issue.reason}</div>)}
+                {dailyPreview.groups.length === 0 && <div style={{color:cs.muted,fontSize:12}}>Tidak ada invoice lunas yang dapat dihitung pada periode ini.</div>}
+                {dailyPreview.groups.map(group => <div key={group.key} style={{padding:"9px 0",borderTop:"1px solid " + cs.border,fontSize:12}}>
+                  <strong>{fmtDate(group.date)} · {group.members.join(", ")}</strong>
+                  <div style={{display:"grid",gap:6,marginTop:6}}>{group.jobs.map(job => <label key={job.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                    <span>{job.id} · {job.invoiceId || "invoice belum pasti"} · {job.revenue == null ? "nilai belum pasti" : fmtRp(job.revenue)}</span><span style={{color:cs.muted}}>HPP historis (Rp)</span>
+                    <input aria-label={`HPP historis ${job.id}`} type="number" min="0" step="any" value={dailyReviewHpp[job.id] ?? ""} onChange={event => setDailyReviewHpp(previous => ({ ...previous, [job.id]: event.target.value }))} style={{width:150,padding:6,background:cs.card,color:cs.text,border:"1px solid "+cs.border,borderRadius:6}} />
+                  </label>)}</div>
+                  {group.issues.length ? <div style={{color:cs.yellow}}>Perlu tinjauan: {group.issues.join("; ")}</div> : <div>Omzet {fmtRp(group.revenue)} − HPP {fmtRp(group.cost)} = {fmtRp(group.net)} · bonus tim {fmtRp(group.amount)} · {fmtRp(group.perPerson)}/orang</div>}
+                </div>)}
+              </>}
+            </section>}
 
             {/* Filter status */}
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>

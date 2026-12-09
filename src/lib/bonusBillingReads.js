@@ -1,7 +1,7 @@
 import { buildBonusBillingBases, mergedInvoiceTarget } from './bonusBilling.js';
 
 const INVOICE_COLS = 'id,job_id,total,status,service,materials_detail,labor,material,discount,trade_in_amount';
-const ORDER_COLS = 'id,date,customer,customer_id,service,units,teknisi,teknisi2,teknisi3,helper,helper2,helper3,invoice_id,status,is_multi_day,parent_job_id,day_number,is_team_split,job_group_id';
+const ORDER_COLS = 'id,date,customer,customer_id,service,units,teknisi,teknisi2,teknisi3,helper,helper2,helper3,invoice_id,status,is_multi_day,parent_job_id,day_number,is_team_split,job_group_id,assigned_members';
 const unique = values => [...new Set(values.filter(Boolean))];
 const pages = async (query, label) => {
   const rows = [];
