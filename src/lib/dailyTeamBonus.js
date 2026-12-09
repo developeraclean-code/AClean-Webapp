@@ -28,27 +28,37 @@ export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices =
     const members = [...byName.values()].sort((a, b) => a.toLocaleLowerCase('id-ID').localeCompare(b.toLocaleLowerCase('id-ID')));
     if (!members.length) { issues.push({ orderId: order.id, reason: 'Anggota tim tidak tercatat' }); continue; }
     const key = JSON.stringify([order.date, ...members.map(n => n.toLocaleLowerCase('id-ID'))]);
-    if (!groups.has(key)) groups.set(key, { key, date: order.date, members, jobs: [], revenue: 0, cost: 0, issues: [] });
+    if (!groups.has(key)) groups.set(key, { key, date: order.date, members, jobs: [], revenue: 0, cost: 0, issues: [], billingUnresolved: false });
     const group = groups.get(key);
     const entry = { id: order.id, invoiceId: basis?.invoiceId };
     group.jobs.push(entry);
-    if (!invoice) { group.issues.push(`${order.id}: invoice belum tersedia atau tautannya perlu diperiksa`); continue; }
-    if (!basis.resolved || basis.total == null || !Number.isFinite(Number(basis.total))) {
-      group.issues.push(`${order.id}: ${basis.reason || 'Dasar invoice belum pasti'}`); continue;
+    if (!invoice) { group.billingUnresolved = true; group.issues.push(`${order.id}: invoice belum tersedia atau tautannya perlu diperiksa`); continue; }
+    if (!basis.resolved || basis.total == null || (!Number.isFinite(Number(basis.total)) || Number(basis.total) < 0)) {
+      group.billingUnresolved = true; group.issues.push(`${order.id}: ${basis.reason || 'Dasar invoice belum pasti'}`); continue;
     }
     entry.revenue = Number(basis.total);
+    group.revenue += entry.revenue;
     const cost = costForInvoice({ order, materialsDetail: basis.materials_detail, inventory });
-    if (!cost || !Number.isFinite(Number(cost.total)) || cost.missing?.length) {
+    if (!cost || (!Number.isFinite(Number(cost.total)) || Number(cost.total) < 0) || cost.missing?.length) {
       group.issues.push(`${order.id}: HPP historis perlu diperiksa`); continue;
     }
     entry.cost = Number(cost.total);
-    group.revenue += entry.revenue;
     group.cost += entry.cost;
   }
-  return { groups: [...groups.values()].map(group => {
-    const net = group.revenue - group.cost;
-    const tier = group.issues.length ? null : dailyTeamBonusTier(group.date, net);
-    return { ...group, net: group.issues.length ? null : net, amount: tier?.amount || 0,
+  const candidates = [], reviewGroups = [], belowNetGroups = [];
+  let belowThreshold = 0;
+  for (const group of groups.values()) {
+    const net = group.issues.length ? null : group.revenue - group.cost;
+    const tier = net == null ? null : dailyTeamBonusTier(group.date, net);
+    const row = { ...group, net, amount: tier?.amount || 0,
       perPerson: tier ? tier.amount / group.members.length : 0 };
-  }).sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key)), issues };
+    // Unresolved invoices have no safe upper bound; never hide them as too small.
+    if (group.billingUnresolved) reviewGroups.push(row);
+    // HPP cannot be negative. A fully known gross below the threshold cannot qualify.
+    else if (group.revenue < DAILY_TEAM_BONUS_TIERS[0].minimum) belowThreshold++;
+    else if (net != null && !tier) belowNetGroups.push(row);
+    else candidates.push(row);
+  }
+  const sort = (a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key);
+  return { groups: candidates.sort(sort), reviewGroups: reviewGroups.sort(sort), belowNetGroups: belowNetGroups.sort(sort), belowThreshold, issues };
 }

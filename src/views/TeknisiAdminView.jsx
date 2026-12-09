@@ -742,6 +742,16 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
     },
   }), [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp]);
 
+  const renderDailyGroup = group => (<div key={group.key} style={{padding:"9px 0",borderTop:"1px solid " + cs.border,fontSize:12}}>
+                  <strong>{fmtDate(group.date)} · {group.members.join(", ")}</strong>
+                  <div style={{color:cs.muted}}>Total invoice lunas yang teralokasi: {fmtRp(group.revenue)}{group.billingUnresolved ? " · belum lengkap" : ""}</div>
+                  <div style={{display:"grid",gap:6,marginTop:6}}>{group.jobs.map(job => <label key={job.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                    <span>{job.id} · {job.invoiceId || "invoice belum pasti"} · {job.revenue == null ? "nilai belum pasti" : fmtRp(job.revenue)}</span><span style={{color:cs.muted}}>HPP historis (Rp)</span>
+                    <input aria-label={`HPP historis ${job.id}`} type="number" min="0" step="any" value={dailyReviewHpp[job.id] ?? ""} onChange={event => setDailyReviewHpp(previous => ({ ...previous, [job.id]: event.target.value }))} style={{width:150,padding:6,background:cs.card,color:cs.text,border:"1px solid "+cs.border,borderRadius:6}} />
+                  </label>)}</div>
+                  {group.issues.length ? <div style={{color:cs.yellow}}>Perlu tinjauan: {group.issues.join("; ")}</div> : <div>Omzet {fmtRp(group.revenue)} − HPP {fmtRp(group.cost)} = {fmtRp(group.net)} · bonus tim {fmtRp(group.amount)} · {fmtRp(group.perPerson)}/orang</div>}
+                </div>);
+
   // Rekap bulanan siap-cetak (dibangun dari data yang sama dengan tab Komisi).
   const bonusRekap = useMemo(() => buildBonusRekap({
     month: bonusMonth, bonuses, orders: periodOrders, invMap: periodInvMap, bonusCategories, billingBases: periodBillingBases,
@@ -1727,19 +1737,16 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
 
             {bonusMonth >= "2026-11" && <section style={{ background: cs.surface, borderRadius: 10, padding: 14, border: "1px solid " + cs.border }}>
               <div style={{ fontWeight: 800, fontSize: 14, color: cs.accent }}>Bonus omzet bersih harian tim — pratinjau</div>
-              <p style={{ fontSize: 11, color: cs.muted }}>Invoice lunas per tanggal job, dikurangi HPP material; tim berbeda susunan dihitung terpisah. Pratinjau saja: isi HPP historis untuk memeriksa hitungan. Angka tidak disimpan, tidak menjadi bonus, dan tidak dibayarkan. HPP otomatis belum tersedia.</p>
+              <p style={{ fontSize: 11, color: cs.muted }}>Dikelompokkan per tanggal dan tim. Hanya kelompok dengan total invoice lunas minimal Rp1.250.000 yang ditampilkan sebagai kandidat potensial; nilai bersih dan bonus baru pasti setelah HPP diperiksa. Pratinjau saja: isi HPP historis untuk memeriksa hitungan. Angka tidak disimpan, tidak menjadi bonus, dan tidak dibayarkan. HPP otomatis belum tersedia.</p>
               {loadingBonus && <div>Memuat dasar perhitungan…</div>}
               {!loadingBonus && !bonusLoadError && dailyPreview && <>
                 {dailyPreview.issues.map(issue => <div key={issue.orderId} style={{color:cs.yellow,fontSize:11}}>{issue.orderId}: {issue.reason}</div>)}
-                {dailyPreview.groups.length === 0 && <div style={{color:cs.muted,fontSize:12}}>Tidak ada invoice lunas yang dapat dihitung pada periode ini.</div>}
-                {dailyPreview.groups.map(group => <div key={group.key} style={{padding:"9px 0",borderTop:"1px solid " + cs.border,fontSize:12}}>
-                  <strong>{fmtDate(group.date)} · {group.members.join(", ")}</strong>
-                  <div style={{display:"grid",gap:6,marginTop:6}}>{group.jobs.map(job => <label key={job.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-                    <span>{job.id} · {job.invoiceId || "invoice belum pasti"} · {job.revenue == null ? "nilai belum pasti" : fmtRp(job.revenue)}</span><span style={{color:cs.muted}}>HPP historis (Rp)</span>
-                    <input aria-label={`HPP historis ${job.id}`} type="number" min="0" step="any" value={dailyReviewHpp[job.id] ?? ""} onChange={event => setDailyReviewHpp(previous => ({ ...previous, [job.id]: event.target.value }))} style={{width:150,padding:6,background:cs.card,color:cs.text,border:"1px solid "+cs.border,borderRadius:6}} />
-                  </label>)}</div>
-                  {group.issues.length ? <div style={{color:cs.yellow}}>Perlu tinjauan: {group.issues.join("; ")}</div> : <div>Omzet {fmtRp(group.revenue)} − HPP {fmtRp(group.cost)} = {fmtRp(group.net)} · bonus tim {fmtRp(group.amount)} · {fmtRp(group.perPerson)}/orang</div>}
-                </div>)}
+                <div style={{fontWeight:700,marginBottom:8}}>Kandidat potensial: {dailyPreview.groups.length}</div>
+                {dailyPreview.groups.length === 0 && <div style={{color:cs.muted,fontSize:12}}>Tidak ada kandidat dengan nilai invoice yang sudah pasti mencapai Rp1.250.000.</div>}
+                {dailyPreview.groups.map(renderDailyGroup)}
+                {dailyPreview.belowThreshold > 0 && <div style={{color:cs.muted,fontSize:11,marginTop:8}}>{dailyPreview.belowThreshold} kelompok di bawah ambang tidak ditampilkan.</div>}
+                {dailyPreview.belowNetGroups.length > 0 && <details style={{marginTop:10}}><summary style={{cursor:"pointer",color:cs.muted}}>Tidak memenuhi setelah HPP ({dailyPreview.belowNetGroups.length} kelompok)</summary>{dailyPreview.belowNetGroups.map(renderDailyGroup)}</details>}
+                {dailyPreview.reviewGroups.length > 0 && <details style={{marginTop:10}}><summary style={{cursor:"pointer",color:cs.yellow}}>Perlu periksa invoice ({dailyPreview.reviewGroups.length} kelompok)</summary><p style={{fontSize:11,color:cs.muted}}>Nilai invoice belum pasti; kelompok ini belum dapat dipastikan sebagai kandidat.</p>{dailyPreview.reviewGroups.map(renderDailyGroup)}</details>}
               </>}
             </section>}
 

@@ -38,14 +38,35 @@ it('does not award when HPP or billing allocation cannot be verified', () => {
   const bases = {a: basis('i1', 2000000), b: {...basis('i2', 300000), resolved:false}};
   const invoices = {i1:{status:'PAID'},i2:{status:'PAID'}};
   const result = buildDailyTeamBonusPreview({ orders, bases, invoices, costForInvoice: () => ({ total:0, missing:[{name:'missing'}] }) });
-  expect(result.groups[0]).toMatchObject({net:null, amount:0});
-  expect(result.groups[0].issues).toHaveLength(2);
+  expect(result.reviewGroups[0]).toMatchObject({net:null, amount:0});
+  expect(result.reviewGroups[0].issues).toHaveLength(2);
 });
 it('does not show a tier when another job in the same team has an unknown invoice', () => {
  const orders=[job('a',['A','B']),job('b',['A','B'])];
  const result=buildDailyTeamBonusPreview({orders,bases:{a:basis('i1',2600000)},invoices:{i1:{status:'PAID'}},costForInvoice:()=>({total:0,missing:[]})});
+ expect(result.groups).toHaveLength(0);
+ expect(result.reviewGroups[0].net).toBeNull();
+ expect(result.reviewGroups[0].amount).toBe(0);
+ expect(result.reviewGroups[0].issues.join(' ')).toContain('invoice belum tersedia');
+});
+
+it('hides below-threshold gross without HPP while retaining the boundary as a potential candidate', () => {
+ const orders=[job('a',['A','B']),job('b',['C','D']),job('c',['E','F'])];
+ const bases={a:basis('i1',490000),b:basis('i2',1250000),c:basis('i3',1300000)};
+ const invoices={i1:{status:'PAID'},i2:{status:'PAID'},i3:{status:'PAID'}};
+ const result=buildDailyTeamBonusPreview({orders,bases,invoices,costForInvoice:({order})=> order.id==='c' ? {total:100000,missing:[]} : {total:0,missing:['unverified']}});
+ expect(result.belowThreshold).toBe(1);
+ expect(result.belowNetGroups.map(g=>g.jobs[0].id)).toEqual(['c']);
+ expect(result.groups.map(g=>g.jobs[0].id)).toEqual(['b']);
+ expect(result.groups[0]).toMatchObject({revenue:1250000,net:null,amount:0});
+});
+it('includes every paid job of a team when their combined gross crosses the threshold', () => {
+ const orders=[job('a',['Boim','Usaeri']),job('b',['Usaeri','Boim']),job('c',['Boim','Usaeri'])];
+ const bases={a:basis('i1',290000),b:basis('i2',450000),c:basis('i3',600000)};
+ const invoices={i1:{status:'PAID'},i2:{status:'PAID'},i3:{status:'PAID'}};
+ const result=buildDailyTeamBonusPreview({orders,bases,invoices,costForInvoice:()=>({total:0,missing:['unknown']})});
  expect(result.groups).toHaveLength(1);
+ expect(result.groups[0].revenue).toBe(1340000);
+ expect(result.groups[0].jobs.map(item=>item.id)).toEqual(['a','b','c']);
  expect(result.groups[0].net).toBeNull();
- expect(result.groups[0].amount).toBe(0);
- expect(result.groups[0].issues.join(' ')).toContain('invoice belum tersedia');
 });
