@@ -9,3 +9,7 @@ Tahap berikutnya memerlukan perancangan dan pengujian penyimpanan idempoten per 
 ## Penyaringan kandidat
 
 Kelompok dengan total seluruh invoice lunas teralokasi di bawah Rp1.250.000 disembunyikan otomatis karena HPP tidak negatif. Jika total invoice teralokasi mencapai ambang, tampilkan sebagai kandidat potensial dan jumlahkan seluruh job dalam tim pada tanggal itu; nominal bersih dan kelayakan final tetap menunggu HPP. Kelompok dengan invoice yang belum dapat dipastikan diletakkan pada bagian periksa invoice, bukan dianggap pasti tidak memenuhi. Setelah HPP diisi, kelompok yang ternyata di bawah ambang ditampilkan terpisah agar input tetap dapat diperbaiki. Ini tetap pratinjau tanpa pencatatan atau pencairan bonus, dan bukan deteksi HPP historis otomatis.
+
+## Klarifikasi Complain — lokal 9 Desember 2026
+
+Order yang jenis layanannya masih Complain dilewati dari omzet harian dan tidak ditandai sebagai invoice belum pasti hanya karena gratis. Job yang telah berubah menjadi Repair atau Cleaning memakai aturan invoice lunas biasa; upgrade itu sendiri bukan bukti bahwa seluruh jasa bebas dari garansi atau sudah dibayar. Jika alokasi invoice lunas bernilai positif sementara jenis job masih Complain, tampilkan peringatan untuk pemeriksaan. Perubahan ini disiapkan dalam kode; deployment dan pengujian dengan data nyata belum diverifikasi.

@@ -21,6 +21,14 @@ export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices =
     if (!order?.id || !order.date || order.date < DAILY_TEAM_BONUS_START) continue;
     const basis = bases[order.id];
     const invoice = invoices[basis?.invoiceId];
+    // A Complain is free until the order's service has actually been upgraded.
+    // A positive linked invoice while still labelled Complain is inconsistent;
+    // flag it rather than silently treating it as revenue or ignoring it.
+    if (String(order.service || '').trim().toLowerCase() === 'complain') {
+      if (invoice && invoice.status === 'PAID' && Number(basis?.resolved ? basis.total : invoice.total) > 0)
+        issues.push({ orderId: order.id, reason: 'Complain memiliki invoice berbayar; periksa jenis layanan dan invoice' });
+      continue;
+    }
     if (invoice && invoice.status !== 'PAID') continue;
     const names = [...new Set([...(Array.isArray(order.assigned_members) ? order.assigned_members : []), order.teknisi, order.teknisi2, order.teknisi3, order.helper, order.helper2, order.helper3]
       .map(n => String(n || '').trim()).filter(Boolean))];
@@ -30,7 +38,7 @@ export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices =
     const key = JSON.stringify([order.date, ...members.map(n => n.toLocaleLowerCase('id-ID'))]);
     if (!groups.has(key)) groups.set(key, { key, date: order.date, members, jobs: [], revenue: 0, cost: 0, issues: [], billingUnresolved: false });
     const group = groups.get(key);
-    const entry = { id: order.id, invoiceId: basis?.invoiceId };
+    const entry = { id: order.id, invoiceId: basis?.invoiceId, service: order.service };
     group.jobs.push(entry);
     if (!invoice) { group.billingUnresolved = true; group.issues.push(`${order.id}: invoice belum tersedia atau tautannya perlu diperiksa`); continue; }
     if (!basis.resolved || basis.total == null || (!Number.isFinite(Number(basis.total)) || Number(basis.total) < 0)) {

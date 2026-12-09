@@ -70,3 +70,26 @@ it('includes every paid job of a team when their combined gross crosses the thre
  expect(result.groups[0].jobs.map(item=>item.id)).toEqual(['a','b','c']);
  expect(result.groups[0].net).toBeNull();
 });
+
+it('ignores free complain without invoice and keeps paid upgraded repairs in the same team', () => {
+ const orders=[job('a',['A','B']),job('free',['A','B'],0,{service:'Complain'}),job('repair',['A','B'],0,{service:'Repair'})];
+ const bases={a:basis('i1',1000000),repair:basis('i2',300000)};
+ const invoices={i1:{status:'PAID',total:1000000},i2:{status:'PAID',total:300000}};
+ const result=buildDailyTeamBonusPreview({orders,bases,invoices,costForInvoice:()=>({total:0,missing:[]})});
+ expect(result.groups).toHaveLength(1);
+ expect(result.groups[0].jobs.map(item=>item.id)).toEqual(['a','repair']);
+ expect(result.groups[0]).toMatchObject({revenue:1300000,amount:50000});
+ expect(result.reviewGroups).toEqual([]);
+});
+it('flags paid positive invoice still marked complain instead of treating it as upgraded', () => {
+ const orders=[job('complain',['A','B'],0,{service:'Complain'})];
+ const result=buildDailyTeamBonusPreview({orders,bases:{complain:basis('i1',400000)},invoices:{i1:{status:'PAID',total:400000}},costForInvoice:()=>({total:0,missing:[]})});
+ expect(result.groups).toEqual([]);
+ expect(result.issues[0].reason).toMatch(/periksa jenis layanan/);
+});
+
+it('does not flag a free complain allocated zero on a shared paid invoice', () => {
+ const orders=[job('complain',['A','B'],0,{service:'Complain'})];
+ const result=buildDailyTeamBonusPreview({orders,bases:{complain:basis('i1',0)},invoices:{i1:{status:'PAID',total:1000000}},costForInvoice:()=>({total:0,missing:[]})});
+ expect(result.issues).toEqual([]);
+});
