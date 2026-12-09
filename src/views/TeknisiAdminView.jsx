@@ -16,6 +16,9 @@ import { buildDailyTeamBonusPreview } from "../lib/dailyTeamBonus.js";
 import { scopedBonusInvoice, validateBonusBillingEntries } from "../lib/bonusBilling.js";
 import { loadBonusBillingContext, loadBonusHppInventory, loadDailyHistoricalHppSources } from "../lib/bonusBillingReads.js";
 import { historicalHppSuggestion } from "../lib/dailyTeamHistoricalHpp.js";
+import { chooseDailyHppSuggestion, currentInvoiceHppSuggestion } from "../lib/dailyTeamHppSuggestion.js";
+import { dailyTeamMaterialSummary } from "../lib/dailyTeamBonusMaterials.js";
+import { loadDailyTeamRules, saveFutureDailyRule } from "../lib/dailyTeamBonusRulesIO.js";
 import { saveScopedOrderBonuses } from "../lib/bonusBillingWrites.js";
 import { invoiceMaterialCostHPP } from "../lib/hpp.js";
 import { bonusEditChanges, buildBonusEditPayload } from "../lib/bonusEdit.js";
@@ -23,6 +26,7 @@ import { buildBonusSettingsPayload, isMarginBonus, marginBonusForProfit, marginB
 import { downloadCsv, printDocument, htmlTable, rp, fmtTanggal, escapeHtml } from "../lib/exportUtils.js";
 import BonusRekapPanel from "./BonusRekapPanel.jsx";
 import DailyTeamBonusCard from "./DailyTeamBonusCard.jsx";
+import DailyTeamBonusSettings from "./DailyTeamBonusSettings.jsx";
 import {
   localDateStr, getMondayOf, getSaturdayOf, addWeeks,
   fullWeekBonusAmt, computeGross, kasbonOwed, kasbonSisa,
@@ -731,36 +735,48 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   useEffect(() => { if (subTab === "komisi" || subTab === "rekap") loadBonuses(); }, [subTab, loadBonuses]);
 
   const [dailyHistorical, setDailyHistorical] = useState({ loading: false, suggestions: {}, error: "" });
+  const [dailyRules, setDailyRules] = useState(null);
+  const [dailyRulesError, setDailyRulesError] = useState('');
+  useEffect(() => {
+    if (subTab !== 'komisi' && subTab !== 'setting') return;
+    let cancelled = false;
+    setDailyRules(null); setDailyRulesError('');
+    loadDailyTeamRules(supabase).then(value => { if (!cancelled) setDailyRules(value); }).catch(error => { if (!cancelled) setDailyRulesError(error?.message || 'Tarif bonus gagal dimuat'); });
+    return () => { cancelled = true; };
+  }, [subTab, supabase]);
   useEffect(() => {
     if (subTab !== "komisi" || bonusMonth < "2026-11" || !periodOrders.length) {
       setDailyHistorical({ loading: false, suggestions: {}, error: "" }); return;
     }
     let cancelled = false;
     setDailyHistorical({ loading: true, suggestions: {}, error: "" });
-    loadDailyHistoricalHppSources(supabase, periodOrders).then(({ transactions, expenses }) => {
+    Promise.allSettled([loadDailyHistoricalHppSources(supabase, periodOrders), loadBonusHppInventory(supabase)]).then(([historicalResult, inventoryResult]) => {
       if (cancelled) return;
-      const suggestions = Object.fromEntries(periodOrders.map(order => [order.id, historicalHppSuggestion({
-        jobId: order.id, transactions: transactions.filter(tx => tx.order_id === order.id),
-        expenses: expenses.filter(expense => expense.order_id === order.id),
-      })]));
-      setDailyHistorical({ loading: false, suggestions, error: "" });
+      const source = historicalResult.status === 'fulfilled' ? historicalResult.value : null;
+      const inventory = inventoryResult.status === 'fulfilled' ? inventoryResult.value : null;
+      const suggestions = Object.fromEntries(periodOrders.map(order => {
+        const historical = source ? historicalHppSuggestion({ jobId:order.id, transactions:source.transactions.filter(tx => tx.order_id === order.id), expenses:source.expenses.filter(expense => expense.order_id === order.id) }) : { available:false, reason:'Sumber historis tidak dapat dibaca' };
+        const current = currentInvoiceHppSuggestion(periodBillingBases[order.id], inventory);
+        return [order.id, chooseDailyHppSuggestion(historical, current)];
+      }));
+      setDailyHistorical({ loading: false, suggestions, error: historicalResult.status === 'rejected' && inventoryResult.status === 'rejected' ? 'Sumber HPP tidak dapat dibaca' : '' });
     }).catch(error => { if (!cancelled) setDailyHistorical({ loading: false, suggestions: {}, error: error?.message || "Sumber HPP tidak dapat dibaca" }); });
     return () => { cancelled = true; };
-  }, [subTab, bonusMonth, periodOrders, supabase]);
+  }, [subTab, bonusMonth, periodOrders, periodBillingBases, supabase]);
 
   // Review-only HPP inputs never write financial data and reset with the month.
   const [dailyReviewHpp, setDailyReviewHpp] = useState({});
   useEffect(() => { setDailyReviewHpp({}); }, [bonusMonth]);
-  const dailyPreview = useMemo(() => buildDailyTeamBonusPreview({
-    orders: periodOrders, bases: periodBillingBases, invoices: periodInvMap,
+  const dailyPreview = useMemo(() => dailyRules ? buildDailyTeamBonusPreview({
+    orders: periodOrders, bases: periodBillingBases, invoices: periodInvMap, rules: dailyRules.rules,
     costForInvoice: ({ order }) => {
       const raw = dailyReviewHpp[order.id];
       const value = Number(raw);
-      return raw !== undefined && raw !== '' && Number.isFinite(value) && value >= 0
-        ? { total: value, missing: [] }
-        : { total: 0, missing: [{ reason: "HPP historis belum diperiksa" }] };
+      if (raw !== undefined && raw !== '') return Number.isFinite(value) && value >= 0 ? { total: value, missing: [] } : { total:0, missing:[{reason:'HPP input tidak valid'}] };
+      const suggestion = dailyHistorical.suggestions[order.id];
+      return suggestion?.available ? { total:suggestion.total, missing:[] } : { total:0, missing:[{ reason:'HPP belum tersedia' }] };
     },
-  }), [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp]);
+  }) : null, [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp, dailyRules, dailyHistorical]);
 
   const handleDailyMaterialVoid = async (entry, reason) => {
     if (!bolehBayar || !entry?.id || !reason?.trim()) throw new Error('Akses atau alasan pembatalan tidak valid');
@@ -771,7 +787,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
     showNotif?.('Bonus material dibatalkan.');
   };
 
-  const renderDailyGroup = group => <DailyTeamBonusCard key={group.key} group={group} bases={periodBillingBases} bonuses={bonuses} categories={bonusCategories} hpp={dailyReviewHpp} historical={dailyHistorical} canVoidMaterial={bolehBayar} onVoidMaterial={handleDailyMaterialVoid} onHppChange={(id, value) => setDailyReviewHpp(previous => ({ ...previous, [id]: value }))} />;
+  const renderDailyGroup = group => <DailyTeamBonusCard key={group.key} group={group} bases={periodBillingBases} bonuses={bonuses} categories={bonusCategories} hpp={dailyReviewHpp} historical={dailyHistorical} canVoidMaterial={bolehBayar} onVoidMaterial={handleDailyMaterialVoid} onHppChange={(id, value) => setDailyReviewHpp(previous => ({ ...previous, [id]: value }))} renderJobReview={id => { const order = ordersNoBonus.find(item => item.id === id); return order ? renderOrderBonusReview(order) : null; }} renderJobBonuses={id => filteredBonuses.filter(bonus => bonus.order_id === id).map(renderSavedBonus)} />;
 
   // Rekap bulanan siap-cetak (dibangun dari data yang sama dengan tab Komisi).
   const bonusRekap = useMemo(() => buildBonusRekap({
@@ -1232,6 +1248,190 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
       </div>
     );
   };
+
+  const renderOrderBonusReview = o => {
+                    const team = [o.teknisi, o.teknisi2, o.teknisi3, o.helper, o.helper2, o.helper3].filter(Boolean);
+                    const basis = periodBillingBases[o.id];
+                    const inv = scopedBonusInvoice(basis);
+                    const isComplain = o.service === "Complain";
+                    const detected = detectBonusFromInvoice(inv?.materials_detail, o.service, bonusCategories);
+                    const invTotal = Number(inv?.total || 0);
+                    const isInstallMulti = o.service === "Install" && Number(o.units) >= 2;
+                    const isOpen = openBonusIds.has(o.id);
+                    // Peringatan (bukan penghalang): komplain 30 hari & kemungkinan job bersambung.
+                    const cand = bonusCandidateInfo(o, invTotal, detected.detected, [...periodOrders, ...periodKomplain], bonusCategories);
+                    return (
+                      <div key={o.id} style={{ background: cs.card, borderRadius: 8, padding: "10px 12px", border: "1px solid " + (isOpen ? cs.accent : (isComplain ? cs.red + "66" : cs.border)) }}>
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
+                              {isComplain && <span style={{ fontSize: 10, fontWeight: 700, background: cs.red, color: "#fff", borderRadius: 4, padding: "1px 6px" }}>🔴 COMPLAIN</span>}
+                              <span style={{ fontWeight: 700, fontSize: 13, color: cs.text }}>[{o.id}] {o.customer}</span>
+                            </div>
+                            <div style={{ fontSize: 11, color: cs.muted }}>{fmtDate(o.date)} · {o.service} · {o.units} unit · {team.join(", ")}</div>
+                            <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                              {basis?.resolved && <span style={{ fontSize: 11, color: cs.accent }}>Nilai job: {fmtRp(inv.total)}{basis.shared ? ` · dari ${basis.invoiceId}` : ""}</span>}
+                              {detected.detected.map(cid => (
+                                <span key={cid} style={{ fontSize: 10, background: "#1e3a5f", color: "#93c5fd", borderRadius: 4, padding: "1px 6px" }}>✨ {BONUS_LABELS[cid] || cid}</span>
+                              ))}
+                              {cand.isOmsetBesar && <span style={{ fontSize: 10, background: "#14532d", color: "#86efac", borderRadius: 4, padding: "1px 6px" }}>💰 Omset {cand.omsetComparison}{fmtRp(cand.omsetThreshold)}</span>}
+                              {isInstallMulti && <span style={{ fontSize: 10, background: "#422006", color: "#fcd34d", borderRadius: 4, padding: "1px 6px" }}>🔩 Install {o.units} unit</span>}
+                            </div>
+                            {basis?.shared && <div style={{ fontSize: 11, color: cs.muted, marginTop: 4 }}>Invoice bersama {fmtRp(basis.invoiceTotal)} · {basis.peerOrderIds.length} job. Hanya nilai/item milik pekerjaan ini yang dipakai.</div>}
+                            {!basis?.resolved && <div style={{ fontSize: 11, color: cs.yellow, marginTop: 6 }}>⚠️ {basis?.reason || "Dasar bonus belum tersedia"}. Bonus berbasis invoice tidak diisi otomatis.</div>}
+                            {basis?.warnings?.map(warning => <div key={warning} style={{ fontSize: 11, color: cs.yellow, marginTop: 4 }}>ℹ️ {warning}</div>)}
+                            {cand.warnings.length > 0 && (
+                              <div style={{ display: "grid", gap: 4, marginTop: 6 }}>
+                                {cand.komplain.length > 0 && (
+                                  <div style={{ fontSize: 11, color: "#fca5a5", background: "#3f1515", border: "1px solid " + cs.red + "66", borderRadius: 6, padding: "5px 8px" }}>
+                                    ⚠️ <b>Komplain {cand.komplain[0].jarakHari} hari setelah job</b> ({fmtDate(cand.komplain[0].date)}
+                                    {cand.komplain.length > 1 ? ` +${cand.komplain.length - 1} lagi` : ""}) — periksa dulu sebelum bayar.
+                                    Pakai 🚫 Tidak Ada Bonus kalau memang tidak layak.
+                                  </div>
+                                )}
+                                {cand.bersambung.length > 0 && (
+                                  <div style={{ fontSize: 11, color: "#fcd34d", background: "#422006", border: "1px solid #a16207", borderRadius: 6, padding: "5px 8px" }}>
+                                    ⚠️ Pelanggan sama ada job di {cand.bersambung.map(b => fmtDate(b.date)).join(", ")} — pastikan ini bukan satu pekerjaan bersambung (job lintas hari tidak dapat bonus).
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                            <button onClick={() => toggleBonusCard(o.id)} style={{ padding: "6px 14px", borderRadius: 7, background: isOpen ? cs.surface : (isComplain ? "#6b7280" : cs.accent), border: isOpen ? "1px solid " + cs.border : "none", color: isOpen ? cs.muted : "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>
+                              {isOpen ? "✕ Tutup" : "+ Input Bonus"}
+                            </button>
+                            <button onClick={() => setDismissForm(dismissForm?.orderId === o.id ? null : { orderId: o.id, reason: "" })} style={{ padding: "5px 14px", borderRadius: 7, background: "transparent", border: "1px solid " + cs.red + "88", color: cs.red, cursor: "pointer", fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>
+                              🚫 Tidak Ada Bonus
+                            </button>
+                          </div>
+                        </div>
+                        {dismissForm?.orderId === o.id && (
+                          <div style={{ marginTop: 10, background: "#3f1515", border: "1px solid " + cs.red, borderRadius: 8, padding: 12 }}>
+                            <div style={{ fontSize: 12, color: "#fca5a5", fontWeight: 700, marginBottom: 4 }}>🚫 Tandai order ini TIDAK dapat bonus?</div>
+                            <div style={{ fontSize: 11, color: cs.muted, marginBottom: 8 }}>Order hilang dari daftar review. Bisa dikembalikan lewat filter <strong>Void</strong>.</div>
+                            <input value={dismissForm.reason} onChange={e => setDismissForm(f => ({ ...f, reason: e.target.value }))}
+                              placeholder="Alasan (opsional) — mis. Complain / salah kategori"
+                              style={{ width: "100%", padding: "7px 9px", borderRadius: 6, border: "1px solid " + cs.border, background: cs.card, color: cs.text, fontSize: 12, boxSizing: "border-box", marginBottom: 8 }} />
+                            <div style={{ display: "flex", gap: 8 }}>
+                              <button onClick={() => handleDismissOrder(o)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.red, border: "none", color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Ya, Tidak Ada Bonus</button>
+                              <button onClick={() => setDismissForm(null)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.surface, border: "1px solid " + cs.border, color: cs.muted, cursor: "pointer", fontSize: 12 }}>Batal</button>
+                            </div>
+                          </div>
+                        )}
+                        {isOpen && (
+                          <div style={{ marginTop: 10 }}>
+                            <BonusInputForm
+                              key={basis?.signature || `${o.id}:unresolved`}
+                              orderRow={o} inv={inv} team={team} ordersData={ordersData}
+                              onSave={handleSaveBonus} onCancel={() => closeBonusCard(o.id)}
+                              billingBasis={basis} saving={savingBonusIds.has(o.id) || loadingBonus}
+                              bonusCategories={bonusCategories} BONUS_LABELS={BONUS_LABELS} BONUS_DEFAULTS={BONUS_DEFAULTS}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+  };
+
+  const renderSavedBonus = b => { const est = effBonusStatus(b); return (
+              <div key={b.id} style={{ background: cs.card, borderRadius: 12, padding: 14, border: "1px solid " + (STATUS_COLORS[est] || cs.border), opacity: est === "VOID" ? 0.6 : 1 }}>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                      <span style={{ background: STATUS_COLORS[est], color: "#fff", borderRadius: 5, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>{STATUS_LABELS[est]}</span>
+                      <span style={{ fontWeight: 700, fontSize: 14, color: cs.text }}>{b.bonus_type === "dismissed" ? "🚫 Tidak Dapat Bonus" : (BONUS_LABELS[b.bonus_type] || b.bonus_type)}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: cs.muted }}>
+                      [{b.order_id || "-"}] · {fmtDate(b.order_date)} · {(b.team_members || []).join(", ")}
+                    </div>
+                    {b.profit != null && (
+                      <div style={{ fontSize: 12, color: cs.muted }}>
+                        Omset: {fmtRp(b.gross_revenue)} · Material: {fmtRp(b.material_cost)}
+                        {b.material_cost_source && (
+                          <span style={{ color: b.material_cost_source === "manual" ? cs.muted : cs.accent }}>
+                            {" "}({b.material_cost_source === "auto" ? "auto" : b.material_cost_source === "auto_edited" ? "auto, diubah" : "manual"})
+                          </span>
+                        )} · Profit: <strong style={{ color: cs.green }}>{fmtRp(b.profit)}</strong>
+                      </div>
+                    )}
+                    {b.note && <div style={{ fontSize: 11, color: cs.muted, fontStyle: "italic", marginTop: 2 }}>{b.note}</div>}
+                    {b.void_reason && <div style={{ fontSize: 11, color: cs.red, marginTop: 2 }}>Void: {b.void_reason}</div>}
+                  </div>
+                  {b.bonus_type !== "dismissed" && (
+                    <div style={{ textAlign: "right", minWidth: 120 }}>
+                      <div style={{ fontSize: 11, color: cs.muted }}>Total Tim</div>
+                      <div style={{ fontWeight: 800, fontSize: 16, color: cs.accent }}>{fmtRp(b.total_amount)}</div>
+                      <div style={{ fontSize: 11, color: cs.muted }}>÷{b.member_count || 1} = {fmtRp(b.amount_per_person)}/org</div>
+                      {bolehEditBonus && est !== "VOID" && (
+                        <button onClick={() => editBonusForm?.id === b.id ? setEditBonusForm(null) : openBonusEdit(b)}
+                          style={{ marginTop: 7, padding: "5px 12px", borderRadius: 7, background: editBonusForm?.id === b.id ? cs.surface : cs.yellow + "18", border: "1px solid " + cs.yellow + "66", color: cs.yellow, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>
+                          {editBonusForm?.id === b.id ? "✕ Tutup Edit" : "✏️ Edit Bonus"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {editBonusForm?.id === b.id && (
+                  <BonusEditForm
+                    form={editBonusForm}
+                    setForm={setEditBonusForm}
+                    memberOptions={[...new Set([...(teknisiData || []).map(t => t.name), ...(b.team_members || [])])].filter(Boolean)}
+                    bonusCategories={bonusCategories}
+                    bonusLabels={BONUS_LABELS}
+                    saving={editBonusSaving}
+                    paid={b.status === "PAID"}
+                    onSave={handleSaveBonusEdit}
+                    onCancel={() => setEditBonusForm(null)}
+                  />
+                )}
+                {/* Actions */}
+                {(est === "PENDING" || est === "ELIGIBLE") && (
+                  <div style={{ display: "flex", gap: 8, marginTop: 10, borderTop: "1px solid " + cs.border, paddingTop: 10, alignItems: "center" }}>
+                    {est === "ELIGIBLE" && (
+                      bolehBayar ? (
+                        <button onClick={() => handleMarkBonusPaid(b)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.green, border: "none", color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
+                          ✓ Tandai Dibayar
+                        </button>
+                      ) : (
+                        <span title="Cairkan komisi hanya Owner/Finance (anti-fraud)" style={lockChip}>🔒 Cair: Owner</span>
+                      )
+                    )}
+                    {est === "PENDING" && <span style={{ fontSize: 11, color: cs.yellow, padding: "6px 0" }}>⏳ Warranty — siap cair {30 - daysSinceDate(b.order_date)} hari lagi</span>}
+                    {bolehBayar ? (
+                      <button onClick={() => setVoidForm({ id: b.id, reason: "" })} style={{ padding: "6px 14px", borderRadius: 7, background: "transparent", border: "1px solid " + cs.red, color: cs.red, cursor: "pointer", fontSize: 12 }}>
+                        🚫 Void
+                      </button>
+                    ) : (
+                      <span title="Void komisi hanya Owner/Finance (anti-fraud)" style={lockChip}>🔒 Void: Owner</span>
+                    )}
+                  </div>
+                )}
+                {est === "PAID" && (
+                  <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+                    <div style={{ fontSize: 11, color: cs.muted }}>Dibayar oleh {b.paid_by} · {b.paid_at ? new Date(b.paid_at).toLocaleString("id-ID") : "-"}</div>
+                    {bolehBayar && (
+                      <button onClick={() => setVoidForm({ id: b.id, reason: "", wasPaid: true })} style={{ padding: "5px 12px", borderRadius: 7, background: "transparent", border: "1px solid " + cs.red, color: cs.red, cursor: "pointer", fontSize: 11 }}>
+                        🚫 Void (klaim balik)
+                      </button>
+                    )}
+                  </div>
+                )}
+                {est === "VOID" && b.bonus_type === "dismissed" && (
+                  <div style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center", justifyContent: "flex-end" }}>
+                    <button onClick={() => handleRestoreDismissed(b)} style={{ padding: "5px 14px", borderRadius: 7, background: "transparent", border: "1px solid " + cs.accent, color: cs.accent, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>
+                      ↩️ Kembalikan ke Daftar Review
+                    </button>
+                  </div>
+                )}
+              </div>
+  ); };
+
+  const candidateKeys = new Set([...(dailyPreview?.groups || []), ...(dailyPreview?.reviewGroups || [])].map(group => group.key));
+  const visibleDailyGroups = (dailyPreview?.allGroups || []).filter(group => candidateKeys.has(group.key) || group.jobs.some(job => ordersNoBonus.some(order => order.id === job.id) || bonuses.some(bonus => bonus.order_id === job.id)) || dailyTeamMaterialSummary(group, periodBillingBases, bonuses, bonusCategories).length > 0);
+  const displayedJobIds = new Set(visibleDailyGroups.flatMap(group => group.jobs.map(job => job.id)));
+  const ungroupedOrders = ordersNoBonus.filter(order => !displayedJobIds.has(order.id));
+  const ungroupedBonuses = filteredBonuses.filter(bonus => !displayedJobIds.has(bonus.order_id));
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -1758,23 +1958,17 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
 
             {bonusMonth >= "2026-11" && <section style={{ background: cs.surface, borderRadius: 10, padding: 14, border: "1px solid " + cs.border }}>
               <div style={{ fontWeight: 800, fontSize: 14, color: cs.accent }}>Bonus omzet bersih harian tim — pratinjau</div>
-              <p style={{ fontSize: 11, color: cs.muted }}>Dikelompokkan per tanggal dan tim. Hanya kelompok dengan total invoice lunas minimal Rp1.250.000 yang ditampilkan sebagai kandidat potensial; nilai bersih dan bonus baru pasti setelah HPP diperiksa. Pratinjau saja: isi HPP historis untuk memeriksa hitungan. Angka tidak disimpan, tidak menjadi bonus, dan tidak dibayarkan. Sistem mencari biaya historis tertaut; usulannya harus diperiksa sebelum digunakan.</p>
-              {dailyHistorical.loading && <div style={{fontSize:11,color:cs.muted}}>Mencari sumber HPP historis…</div>}
+              {dailyRulesError && <div role="alert" style={{color:cs.red}}>Tarif bonus tidak dapat dibaca: {dailyRulesError}. Perhitungan dihentikan.</div>}
+              {!dailyRules && !dailyRulesError && <div>Memuat tarif bonus…</div>}
+              <p style={{ fontSize: 11, color: cs.muted }}>Satu kartu per tanggal dan susunan tim, termasuk kandidat material di bawah ambang omzet. Bonus harian masih simulasi dan belum disimpan atau dibayarkan. HPP otomatis memakai biaya historis jika tersedia; jika tidak, estimasi dari rincian invoice dan harga beli saat ini. Periksa atau edit sebelum digunakan.</p>
+              {dailyHistorical.loading && <div style={{fontSize:11,color:cs.muted}}>Menghitung HPP material…</div>}
               {dailyHistorical.error && <div role="alert" style={{fontSize:11,color:cs.yellow}}>Sumber HPP tidak dapat dimuat: {dailyHistorical.error}. Tidak dianggap nol.</div>}
-              {Object.values(dailyHistorical.suggestions).some(item => item.available) && <button onClick={() => setDailyReviewHpp(previous => {
-                const next = { ...previous };
-                for (const [id, suggestion] of Object.entries(dailyHistorical.suggestions)) if (suggestion.available && (next[id] === undefined || next[id] === '')) next[id] = String(suggestion.total);
-                return next;
-              })} style={{marginBottom:8,padding:'7px 10px',borderRadius:7,border:`1px solid ${cs.accent}`,background:cs.card,color:cs.accent,cursor:'pointer'}}>Gunakan semua usulan HPP historis untuk simulasi</button>}
               {loadingBonus && <div>Memuat dasar perhitungan…</div>}
               {!loadingBonus && !bonusLoadError && dailyPreview && <>
                 {dailyPreview.issues.map(issue => <div key={issue.orderId} style={{color:cs.yellow,fontSize:11}}>{issue.orderId}: {issue.reason}</div>)}
-                <div style={{fontWeight:700,marginBottom:8}}>Kandidat potensial: {dailyPreview.groups.length}</div>
-                {dailyPreview.groups.length === 0 && <div style={{color:cs.muted,fontSize:12}}>Tidak ada kandidat dengan nilai invoice yang sudah pasti mencapai Rp1.250.000.</div>}
-                {dailyPreview.groups.map(renderDailyGroup)}
-                {dailyPreview.belowThreshold > 0 && <div style={{color:cs.muted,fontSize:11,marginTop:8}}>{dailyPreview.belowThreshold} kelompok di bawah ambang tidak ditampilkan.</div>}
-                {dailyPreview.belowNetGroups.length > 0 && <details style={{marginTop:10}}><summary style={{cursor:"pointer",color:cs.muted}}>Tidak memenuhi setelah HPP ({dailyPreview.belowNetGroups.length} kelompok)</summary>{dailyPreview.belowNetGroups.map(renderDailyGroup)}</details>}
-                {dailyPreview.reviewGroups.length > 0 && <details style={{marginTop:10}}><summary style={{cursor:"pointer",color:cs.yellow}}>Perlu periksa invoice ({dailyPreview.reviewGroups.length} kelompok)</summary><p style={{fontSize:11,color:cs.muted}}>Nilai invoice belum pasti; kelompok ini belum dapat dipastikan sebagai kandidat.</p>{dailyPreview.reviewGroups.map(renderDailyGroup)}</details>}
+                <div style={{fontWeight:700,marginBottom:8}}>Grup dengan kandidat atau bonus: {visibleDailyGroups.length}</div>
+                {visibleDailyGroups.length === 0 && <div style={{color:cs.muted,fontSize:12}}>Tidak ada kandidat bonus dalam periode ini.</div>}
+                {visibleDailyGroups.map(renderDailyGroup)}
               </>}
             </section>}
 
@@ -1793,94 +1987,11 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
             </div>
 
             {/* Orders belum di-review */}
-            {ordersNoBonus.length > 0 && (
+            {ungroupedOrders.length > 0 && (
               <div style={{ background: cs.surface, borderRadius: 10, padding: 14, border: "1px solid " + cs.yellow }}>
-                <div style={{ fontWeight: 700, fontSize: 13, color: cs.yellow, marginBottom: 10 }}>⚠️ {ordersNoBonus.length} Order Bulan {fmtMonth(bonusMonth)} Belum Di-review Bonus</div>
+                <div style={{ fontWeight: 700, fontSize: 13, color: cs.yellow, marginBottom: 10 }}>⚠️ {ungroupedOrders.length} Order Bulan {fmtMonth(bonusMonth)} Belum Di-review Bonus</div>
                 <div style={{ display: "grid", gap: 8 }}>
-                  {ordersNoBonus.map(o => {
-                    const team = [o.teknisi, o.teknisi2, o.teknisi3, o.helper, o.helper2, o.helper3].filter(Boolean);
-                    const basis = periodBillingBases[o.id];
-                    const inv = scopedBonusInvoice(basis);
-                    const isComplain = o.service === "Complain";
-                    const detected = detectBonusFromInvoice(inv?.materials_detail, o.service, bonusCategories);
-                    const invTotal = Number(inv?.total || 0);
-                    const isInstallMulti = o.service === "Install" && Number(o.units) >= 2;
-                    const isOpen = openBonusIds.has(o.id);
-                    // Peringatan (bukan penghalang): komplain 30 hari & kemungkinan job bersambung.
-                    const cand = bonusCandidateInfo(o, invTotal, detected.detected, [...periodOrders, ...periodKomplain], bonusCategories);
-                    return (
-                      <div key={o.id} style={{ background: cs.card, borderRadius: 8, padding: "10px 12px", border: "1px solid " + (isOpen ? cs.accent : (isComplain ? cs.red + "66" : cs.border)) }}>
-                        <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
-                              {isComplain && <span style={{ fontSize: 10, fontWeight: 700, background: cs.red, color: "#fff", borderRadius: 4, padding: "1px 6px" }}>🔴 COMPLAIN</span>}
-                              <span style={{ fontWeight: 700, fontSize: 13, color: cs.text }}>[{o.id}] {o.customer}</span>
-                            </div>
-                            <div style={{ fontSize: 11, color: cs.muted }}>{fmtDate(o.date)} · {o.service} · {o.units} unit · {team.join(", ")}</div>
-                            <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
-                              {basis?.resolved && <span style={{ fontSize: 11, color: cs.accent }}>Nilai job: {fmtRp(inv.total)}{basis.shared ? ` · dari ${basis.invoiceId}` : ""}</span>}
-                              {detected.detected.map(cid => (
-                                <span key={cid} style={{ fontSize: 10, background: "#1e3a5f", color: "#93c5fd", borderRadius: 4, padding: "1px 6px" }}>✨ {BONUS_LABELS[cid] || cid}</span>
-                              ))}
-                              {cand.isOmsetBesar && <span style={{ fontSize: 10, background: "#14532d", color: "#86efac", borderRadius: 4, padding: "1px 6px" }}>💰 Omset {cand.omsetComparison}{fmtRp(cand.omsetThreshold)}</span>}
-                              {isInstallMulti && <span style={{ fontSize: 10, background: "#422006", color: "#fcd34d", borderRadius: 4, padding: "1px 6px" }}>🔩 Install {o.units} unit</span>}
-                            </div>
-                            {basis?.shared && <div style={{ fontSize: 11, color: cs.muted, marginTop: 4 }}>Invoice bersama {fmtRp(basis.invoiceTotal)} · {basis.peerOrderIds.length} job. Hanya nilai/item milik pekerjaan ini yang dipakai.</div>}
-                            {!basis?.resolved && <div style={{ fontSize: 11, color: cs.yellow, marginTop: 6 }}>⚠️ {basis?.reason || "Dasar bonus belum tersedia"}. Bonus berbasis invoice tidak diisi otomatis.</div>}
-                            {basis?.warnings?.map(warning => <div key={warning} style={{ fontSize: 11, color: cs.yellow, marginTop: 4 }}>ℹ️ {warning}</div>)}
-                            {cand.warnings.length > 0 && (
-                              <div style={{ display: "grid", gap: 4, marginTop: 6 }}>
-                                {cand.komplain.length > 0 && (
-                                  <div style={{ fontSize: 11, color: "#fca5a5", background: "#3f1515", border: "1px solid " + cs.red + "66", borderRadius: 6, padding: "5px 8px" }}>
-                                    ⚠️ <b>Komplain {cand.komplain[0].jarakHari} hari setelah job</b> ({fmtDate(cand.komplain[0].date)}
-                                    {cand.komplain.length > 1 ? ` +${cand.komplain.length - 1} lagi` : ""}) — periksa dulu sebelum bayar.
-                                    Pakai 🚫 Tidak Ada Bonus kalau memang tidak layak.
-                                  </div>
-                                )}
-                                {cand.bersambung.length > 0 && (
-                                  <div style={{ fontSize: 11, color: "#fcd34d", background: "#422006", border: "1px solid #a16207", borderRadius: 6, padding: "5px 8px" }}>
-                                    ⚠️ Pelanggan sama ada job di {cand.bersambung.map(b => fmtDate(b.date)).join(", ")} — pastikan ini bukan satu pekerjaan bersambung (job lintas hari tidak dapat bonus).
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                            <button onClick={() => toggleBonusCard(o.id)} style={{ padding: "6px 14px", borderRadius: 7, background: isOpen ? cs.surface : (isComplain ? "#6b7280" : cs.accent), border: isOpen ? "1px solid " + cs.border : "none", color: isOpen ? cs.muted : "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>
-                              {isOpen ? "✕ Tutup" : "+ Input Bonus"}
-                            </button>
-                            <button onClick={() => setDismissForm(dismissForm?.orderId === o.id ? null : { orderId: o.id, reason: "" })} style={{ padding: "5px 14px", borderRadius: 7, background: "transparent", border: "1px solid " + cs.red + "88", color: cs.red, cursor: "pointer", fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>
-                              🚫 Tidak Ada Bonus
-                            </button>
-                          </div>
-                        </div>
-                        {dismissForm?.orderId === o.id && (
-                          <div style={{ marginTop: 10, background: "#3f1515", border: "1px solid " + cs.red, borderRadius: 8, padding: 12 }}>
-                            <div style={{ fontSize: 12, color: "#fca5a5", fontWeight: 700, marginBottom: 4 }}>🚫 Tandai order ini TIDAK dapat bonus?</div>
-                            <div style={{ fontSize: 11, color: cs.muted, marginBottom: 8 }}>Order hilang dari daftar review. Bisa dikembalikan lewat filter <strong>Void</strong>.</div>
-                            <input value={dismissForm.reason} onChange={e => setDismissForm(f => ({ ...f, reason: e.target.value }))}
-                              placeholder="Alasan (opsional) — mis. Complain / salah kategori"
-                              style={{ width: "100%", padding: "7px 9px", borderRadius: 6, border: "1px solid " + cs.border, background: cs.card, color: cs.text, fontSize: 12, boxSizing: "border-box", marginBottom: 8 }} />
-                            <div style={{ display: "flex", gap: 8 }}>
-                              <button onClick={() => handleDismissOrder(o)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.red, border: "none", color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Ya, Tidak Ada Bonus</button>
-                              <button onClick={() => setDismissForm(null)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.surface, border: "1px solid " + cs.border, color: cs.muted, cursor: "pointer", fontSize: 12 }}>Batal</button>
-                            </div>
-                          </div>
-                        )}
-                        {isOpen && (
-                          <div style={{ marginTop: 10 }}>
-                            <BonusInputForm
-                              key={basis?.signature || `${o.id}:unresolved`}
-                              orderRow={o} inv={inv} team={team} ordersData={ordersData}
-                              onSave={handleSaveBonus} onCancel={() => closeBonusCard(o.id)}
-                              billingBasis={basis} saving={savingBonusIds.has(o.id) || loadingBonus}
-                              bonusCategories={bonusCategories} BONUS_LABELS={BONUS_LABELS} BONUS_DEFAULTS={BONUS_DEFAULTS}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {ungroupedOrders.map(renderOrderBonusReview)}
                 </div>
               </div>
             )}
@@ -1908,103 +2019,12 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
             {/* Daftar bonus */}
             {loadingBonus ? (
               <div style={{ color: cs.muted, fontSize: 13, padding: 20, textAlign: "center" }}>Memuat data...</div>
-            ) : filteredBonuses.length === 0 ? (
+            ) : ungroupedBonuses.length === 0 && filteredBonuses.length > 0 ? null : ungroupedBonuses.length === 0 ? (
               <div style={{ background: cs.surface, borderRadius: 10, padding: 24, textAlign: "center" }}>
                 <div style={{ fontSize: 32, marginBottom: 8 }}>🎯</div>
                 <div style={{ color: cs.muted, fontSize: 14 }}>Belum ada komisi di filter ini.</div>
               </div>
-            ) : filteredBonuses.map(b => { const est = effBonusStatus(b); return (
-              <div key={b.id} style={{ background: cs.card, borderRadius: 12, padding: 14, border: "1px solid " + (STATUS_COLORS[est] || cs.border), opacity: est === "VOID" ? 0.6 : 1 }}>
-                <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                      <span style={{ background: STATUS_COLORS[est], color: "#fff", borderRadius: 5, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>{STATUS_LABELS[est]}</span>
-                      <span style={{ fontWeight: 700, fontSize: 14, color: cs.text }}>{b.bonus_type === "dismissed" ? "🚫 Tidak Dapat Bonus" : (BONUS_LABELS[b.bonus_type] || b.bonus_type)}</span>
-                    </div>
-                    <div style={{ fontSize: 12, color: cs.muted }}>
-                      [{b.order_id || "-"}] · {fmtDate(b.order_date)} · {(b.team_members || []).join(", ")}
-                    </div>
-                    {b.profit != null && (
-                      <div style={{ fontSize: 12, color: cs.muted }}>
-                        Omset: {fmtRp(b.gross_revenue)} · Material: {fmtRp(b.material_cost)}
-                        {b.material_cost_source && (
-                          <span style={{ color: b.material_cost_source === "manual" ? cs.muted : cs.accent }}>
-                            {" "}({b.material_cost_source === "auto" ? "auto" : b.material_cost_source === "auto_edited" ? "auto, diubah" : "manual"})
-                          </span>
-                        )} · Profit: <strong style={{ color: cs.green }}>{fmtRp(b.profit)}</strong>
-                      </div>
-                    )}
-                    {b.note && <div style={{ fontSize: 11, color: cs.muted, fontStyle: "italic", marginTop: 2 }}>{b.note}</div>}
-                    {b.void_reason && <div style={{ fontSize: 11, color: cs.red, marginTop: 2 }}>Void: {b.void_reason}</div>}
-                  </div>
-                  {b.bonus_type !== "dismissed" && (
-                    <div style={{ textAlign: "right", minWidth: 120 }}>
-                      <div style={{ fontSize: 11, color: cs.muted }}>Total Tim</div>
-                      <div style={{ fontWeight: 800, fontSize: 16, color: cs.accent }}>{fmtRp(b.total_amount)}</div>
-                      <div style={{ fontSize: 11, color: cs.muted }}>÷{b.member_count || 1} = {fmtRp(b.amount_per_person)}/org</div>
-                      {bolehEditBonus && est !== "VOID" && (
-                        <button onClick={() => editBonusForm?.id === b.id ? setEditBonusForm(null) : openBonusEdit(b)}
-                          style={{ marginTop: 7, padding: "5px 12px", borderRadius: 7, background: editBonusForm?.id === b.id ? cs.surface : cs.yellow + "18", border: "1px solid " + cs.yellow + "66", color: cs.yellow, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>
-                          {editBonusForm?.id === b.id ? "✕ Tutup Edit" : "✏️ Edit Bonus"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                {editBonusForm?.id === b.id && (
-                  <BonusEditForm
-                    form={editBonusForm}
-                    setForm={setEditBonusForm}
-                    memberOptions={[...new Set([...(teknisiData || []).map(t => t.name), ...(b.team_members || [])])].filter(Boolean)}
-                    bonusCategories={bonusCategories}
-                    bonusLabels={BONUS_LABELS}
-                    saving={editBonusSaving}
-                    paid={b.status === "PAID"}
-                    onSave={handleSaveBonusEdit}
-                    onCancel={() => setEditBonusForm(null)}
-                  />
-                )}
-                {/* Actions */}
-                {(est === "PENDING" || est === "ELIGIBLE") && (
-                  <div style={{ display: "flex", gap: 8, marginTop: 10, borderTop: "1px solid " + cs.border, paddingTop: 10, alignItems: "center" }}>
-                    {est === "ELIGIBLE" && (
-                      bolehBayar ? (
-                        <button onClick={() => handleMarkBonusPaid(b)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.green, border: "none", color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
-                          ✓ Tandai Dibayar
-                        </button>
-                      ) : (
-                        <span title="Cairkan komisi hanya Owner/Finance (anti-fraud)" style={lockChip}>🔒 Cair: Owner</span>
-                      )
-                    )}
-                    {est === "PENDING" && <span style={{ fontSize: 11, color: cs.yellow, padding: "6px 0" }}>⏳ Warranty — siap cair {30 - daysSinceDate(b.order_date)} hari lagi</span>}
-                    {bolehBayar ? (
-                      <button onClick={() => setVoidForm({ id: b.id, reason: "" })} style={{ padding: "6px 14px", borderRadius: 7, background: "transparent", border: "1px solid " + cs.red, color: cs.red, cursor: "pointer", fontSize: 12 }}>
-                        🚫 Void
-                      </button>
-                    ) : (
-                      <span title="Void komisi hanya Owner/Finance (anti-fraud)" style={lockChip}>🔒 Void: Owner</span>
-                    )}
-                  </div>
-                )}
-                {est === "PAID" && (
-                  <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
-                    <div style={{ fontSize: 11, color: cs.muted }}>Dibayar oleh {b.paid_by} · {b.paid_at ? new Date(b.paid_at).toLocaleString("id-ID") : "-"}</div>
-                    {bolehBayar && (
-                      <button onClick={() => setVoidForm({ id: b.id, reason: "", wasPaid: true })} style={{ padding: "5px 12px", borderRadius: 7, background: "transparent", border: "1px solid " + cs.red, color: cs.red, cursor: "pointer", fontSize: 11 }}>
-                        🚫 Void (klaim balik)
-                      </button>
-                    )}
-                  </div>
-                )}
-                {est === "VOID" && b.bonus_type === "dismissed" && (
-                  <div style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center", justifyContent: "flex-end" }}>
-                    <button onClick={() => handleRestoreDismissed(b)} style={{ padding: "5px 14px", borderRadius: 7, background: "transparent", border: "1px solid " + cs.accent, color: cs.accent, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>
-                      ↩️ Kembalikan ke Daftar Review
-                    </button>
-                  </div>
-                )}
-              </div>
-            ); })}
+            ) : ungroupedBonuses.map(renderSavedBonus)}
           </div>
         );
       })()}
@@ -2030,13 +2050,15 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
 
       {/* ── SETTING BONUS (Owner only) ── */}
       {subTab === "setting" && isOwner && (
-        <BonusSettingPanel
+        <><BonusSettingPanel
           bonusCategories={bonusCategories}
           setBonusCategories={setBonusCategories}
           supabase={supabase}
           showNotif={showNotif}
           showConfirm={showConfirm}
         />
+        {dailyRulesError && <div role="alert" style={{color:cs.red}}>Tarif harian tidak dapat dibaca: {dailyRulesError}</div>}
+        {dailyRules && <DailyTeamBonusSettings snapshot={dailyRules} today={TODAY} onSave={async rule => { const next = await saveFutureDailyRule(supabase, dailyRules, rule, TODAY); setDailyRules(next); }} />}</>
       )}
     </div>
   );

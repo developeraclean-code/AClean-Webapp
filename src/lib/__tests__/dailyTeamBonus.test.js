@@ -56,6 +56,7 @@ it('hides below-threshold gross without HPP while retaining the boundary as a po
  const invoices={i1:{status:'PAID'},i2:{status:'PAID'},i3:{status:'PAID'}};
  const result=buildDailyTeamBonusPreview({orders,bases,invoices,costForInvoice:({order})=> order.id==='c' ? {total:100000,missing:[]} : {total:0,missing:['unverified']}});
  expect(result.belowThreshold).toBe(1);
+ expect(result.allGroups.map(g => g.jobs[0].id).sort()).toEqual(['a', 'b', 'c']);
  expect(result.belowNetGroups.map(g=>g.jobs[0].id)).toEqual(['c']);
  expect(result.groups.map(g=>g.jobs[0].id)).toEqual(['b']);
  expect(result.groups[0]).toMatchObject({revenue:1250000,net:null,amount:0});

@@ -7,14 +7,15 @@ export const DAILY_TEAM_BONUS_TIERS = Object.freeze([
   Object.freeze({ minimum: 2500000, amount: 150000 }),
 ]);
 
-export function dailyTeamBonusTier(date, netRevenue) {
+export function dailyTeamBonusTier(date, netRevenue, rules = [{ effective: DAILY_TEAM_BONUS_START, tiers: DAILY_TEAM_BONUS_TIERS }]) {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < DAILY_TEAM_BONUS_START) return null;
   if (typeof netRevenue !== 'number' || !Number.isFinite(netRevenue) || netRevenue < 0) return null;
-  return [...DAILY_TEAM_BONUS_TIERS].reverse().find(tier => netRevenue >= tier.minimum) || null;
+  const applicable = [...rules].reverse().find(rule => rule.effective <= date);
+  return applicable ? [...applicable.tiers].reverse().find(tier => netRevenue >= tier.minimum) || null : null;
 }
 
 // Results are review-only; missing HPP or invoice allocations must not become zero.
-export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices = {}, inventory = [], costForInvoice }) {
+export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices = {}, inventory = [], costForInvoice, rules = [{ effective: DAILY_TEAM_BONUS_START, tiers: DAILY_TEAM_BONUS_TIERS }] }) {
   if (typeof costForInvoice !== 'function') throw new Error('Perhitungan HPP tidak tersedia');
   const groups = new Map(), issues = [];
   for (const order of orders) {
@@ -48,25 +49,29 @@ export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices =
     group.revenue += entry.revenue;
     const cost = costForInvoice({ order, materialsDetail: basis.materials_detail, inventory });
     if (!cost || (!Number.isFinite(Number(cost.total)) || Number(cost.total) < 0) || cost.missing?.length) {
-      group.issues.push(`${order.id}: HPP historis perlu diperiksa`); continue;
+      group.issues.push(`${order.id}: HPP perlu diperiksa`); continue;
     }
     entry.cost = Number(cost.total);
     group.cost += entry.cost;
   }
-  const candidates = [], reviewGroups = [], belowNetGroups = [];
+  const candidates = [], reviewGroups = [], belowNetGroups = [], allGroups = [];
   let belowThreshold = 0;
   for (const group of groups.values()) {
     const net = group.issues.length ? null : group.revenue - group.cost;
-    const tier = net == null ? null : dailyTeamBonusTier(group.date, net);
-    const row = { ...group, net, amount: tier?.amount || 0,
+    const tier = net == null ? null : dailyTeamBonusTier(group.date, net, rules);
+    const applicable = [...rules].reverse().find(rule => rule.effective <= group.date);
+    const row = { ...group, net, minimum: applicable?.tiers[0].minimum ?? null, amount: tier?.amount || 0,
       perPerson: tier ? tier.amount / group.members.length : 0 };
+    // Keep every eligible date/team group available to the unified bonus view,
+    // including groups below the daily revenue threshold with material bonuses.
+    allGroups.push(row);
     // Unresolved invoices have no safe upper bound; never hide them as too small.
     if (group.billingUnresolved) reviewGroups.push(row);
     // HPP cannot be negative. A fully known gross below the threshold cannot qualify.
-    else if (group.revenue < DAILY_TEAM_BONUS_TIERS[0].minimum) belowThreshold++;
+    else if (applicable && group.revenue < applicable.tiers[0].minimum) belowThreshold++;
     else if (net != null && !tier) belowNetGroups.push(row);
     else candidates.push(row);
   }
   const sort = (a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key);
-  return { groups: candidates.sort(sort), reviewGroups: reviewGroups.sort(sort), belowNetGroups: belowNetGroups.sort(sort), belowThreshold, issues };
+  return { groups: candidates.sort(sort), reviewGroups: reviewGroups.sort(sort), belowNetGroups: belowNetGroups.sort(sort), allGroups: allGroups.sort(sort), belowThreshold, issues };
 }
