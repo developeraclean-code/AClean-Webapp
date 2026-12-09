@@ -310,5 +310,13 @@ export const voidBonus = (supabase, id, reason, voidedBy) =>
     updated_at: new Date().toISOString()
   }).eq("id", id);
 
+// Conditional single-row update: a bonus paid or voided concurrently cannot be
+// changed here. The returned row is required before UI claims success.
+export const voidUnpaidMaterialBonus = (supabase, id, reason, actor) =>
+  supabase.from("order_bonuses").update({
+    status: "VOID", void_reason: reason, voided_at: new Date().toISOString(),
+    voided_by: actor, updated_at: new Date().toISOString(),
+  }).eq("id", id).in("status", ["PENDING", "ELIGIBLE"]).select("id,status,void_reason").maybeSingle();
+
 export const deleteOrderBonus = (supabase, id) =>
   supabase.from("order_bonuses").delete().eq("id", id);

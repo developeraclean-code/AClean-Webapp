@@ -14,13 +14,15 @@ import {
 import { buildBonusRekap } from "../lib/bonusRekap.js";
 import { buildDailyTeamBonusPreview } from "../lib/dailyTeamBonus.js";
 import { scopedBonusInvoice, validateBonusBillingEntries } from "../lib/bonusBilling.js";
-import { loadBonusBillingContext, loadBonusHppInventory } from "../lib/bonusBillingReads.js";
+import { loadBonusBillingContext, loadBonusHppInventory, loadDailyHistoricalHppSources } from "../lib/bonusBillingReads.js";
+import { historicalHppSuggestion } from "../lib/dailyTeamHistoricalHpp.js";
 import { saveScopedOrderBonuses } from "../lib/bonusBillingWrites.js";
 import { invoiceMaterialCostHPP } from "../lib/hpp.js";
 import { bonusEditChanges, buildBonusEditPayload } from "../lib/bonusEdit.js";
 import { buildBonusSettingsPayload, isMarginBonus, marginBonusForProfit, marginBonusLabel, marginBonusTiers, normalizeBonusCategories } from "../lib/bonusSettings.js";
 import { downloadCsv, printDocument, htmlTable, rp, fmtTanggal, escapeHtml } from "../lib/exportUtils.js";
 import BonusRekapPanel from "./BonusRekapPanel.jsx";
+import DailyTeamBonusCard from "./DailyTeamBonusCard.jsx";
 import {
   localDateStr, getMondayOf, getSaturdayOf, addWeeks,
   fullWeekBonusAmt, computeGross, kasbonOwed, kasbonSisa,
@@ -32,7 +34,7 @@ import {
 } from "../data/reads.js";
 import {
   updateUserDailyRate, upsertWeeklyPayroll, updateWeeklyPayroll,
-  markPayrollPaid, insertOrderBonus, updateOrderBonus, markBonusPaid, markBonusesPaidBulkAtomic, voidBonus,
+  markPayrollPaid, insertOrderBonus, updateOrderBonus, markBonusPaid, markBonusesPaidBulkAtomic, voidBonus, voidUnpaidMaterialBonus,
 } from "../data/writes.js";
 
 // ── Payroll helpers ──
@@ -728,6 +730,24 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   useEffect(() => { if (subTab === "payroll") loadPayroll(); }, [subTab, loadPayroll]);
   useEffect(() => { if (subTab === "komisi" || subTab === "rekap") loadBonuses(); }, [subTab, loadBonuses]);
 
+  const [dailyHistorical, setDailyHistorical] = useState({ loading: false, suggestions: {}, error: "" });
+  useEffect(() => {
+    if (subTab !== "komisi" || bonusMonth < "2026-11" || !periodOrders.length) {
+      setDailyHistorical({ loading: false, suggestions: {}, error: "" }); return;
+    }
+    let cancelled = false;
+    setDailyHistorical({ loading: true, suggestions: {}, error: "" });
+    loadDailyHistoricalHppSources(supabase, periodOrders).then(({ transactions, expenses }) => {
+      if (cancelled) return;
+      const suggestions = Object.fromEntries(periodOrders.map(order => [order.id, historicalHppSuggestion({
+        jobId: order.id, transactions: transactions.filter(tx => tx.order_id === order.id),
+        expenses: expenses.filter(expense => expense.order_id === order.id),
+      })]));
+      setDailyHistorical({ loading: false, suggestions, error: "" });
+    }).catch(error => { if (!cancelled) setDailyHistorical({ loading: false, suggestions: {}, error: error?.message || "Sumber HPP tidak dapat dibaca" }); });
+    return () => { cancelled = true; };
+  }, [subTab, bonusMonth, periodOrders, supabase]);
+
   // Review-only HPP inputs never write financial data and reset with the month.
   const [dailyReviewHpp, setDailyReviewHpp] = useState({});
   useEffect(() => { setDailyReviewHpp({}); }, [bonusMonth]);
@@ -742,15 +762,16 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
     },
   }), [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp]);
 
-  const renderDailyGroup = group => (<div key={group.key} style={{padding:"9px 0",borderTop:"1px solid " + cs.border,fontSize:12}}>
-                  <strong>{fmtDate(group.date)} · {group.members.join(", ")}</strong>
-                  <div style={{color:cs.muted}}>Total invoice lunas yang teralokasi: {fmtRp(group.revenue)}{group.billingUnresolved ? " · belum lengkap" : ""}</div>
-                  <div style={{display:"grid",gap:6,marginTop:6}}>{group.jobs.map(job => <label key={job.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-                    <span>{job.id} · {job.invoiceId || "invoice belum pasti"} · {job.revenue == null ? "nilai belum pasti" : fmtRp(job.revenue)}</span><span style={{color:cs.muted}}>HPP historis (Rp)</span>
-                    <input aria-label={`HPP historis ${job.id}`} type="number" min="0" step="any" value={dailyReviewHpp[job.id] ?? ""} onChange={event => setDailyReviewHpp(previous => ({ ...previous, [job.id]: event.target.value }))} style={{width:150,padding:6,background:cs.card,color:cs.text,border:"1px solid "+cs.border,borderRadius:6}} />
-                  </label>)}</div>
-                  {group.issues.length ? <div style={{color:cs.yellow}}>Perlu tinjauan: {group.issues.join("; ")}</div> : <div>Omzet {fmtRp(group.revenue)} − HPP {fmtRp(group.cost)} = {fmtRp(group.net)} · bonus tim {fmtRp(group.amount)} · {fmtRp(group.perPerson)}/orang</div>}
-                </div>);
+  const handleDailyMaterialVoid = async (entry, reason) => {
+    if (!bolehBayar || !entry?.id || !reason?.trim()) throw new Error('Akses atau alasan pembatalan tidak valid');
+    const { data, error } = await voidUnpaidMaterialBonus(supabase, entry.id, reason.trim(), currentUser?.name || '');
+    if (error) throw new Error('Hasil pembatalan belum dapat dipastikan. Refresh sebelum mencoba lagi.');
+    if (!data || data.status !== 'VOID') throw new Error('Bonus sudah berubah atau tidak dapat diakses. Refresh dan periksa statusnya.');
+    await loadBonuses();
+    showNotif?.('Bonus material dibatalkan.');
+  };
+
+  const renderDailyGroup = group => <DailyTeamBonusCard key={group.key} group={group} bases={periodBillingBases} bonuses={bonuses} categories={bonusCategories} hpp={dailyReviewHpp} historical={dailyHistorical} canVoidMaterial={bolehBayar} onVoidMaterial={handleDailyMaterialVoid} onHppChange={(id, value) => setDailyReviewHpp(previous => ({ ...previous, [id]: value }))} />;
 
   // Rekap bulanan siap-cetak (dibangun dari data yang sama dengan tab Komisi).
   const bonusRekap = useMemo(() => buildBonusRekap({
@@ -1737,7 +1758,14 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
 
             {bonusMonth >= "2026-11" && <section style={{ background: cs.surface, borderRadius: 10, padding: 14, border: "1px solid " + cs.border }}>
               <div style={{ fontWeight: 800, fontSize: 14, color: cs.accent }}>Bonus omzet bersih harian tim — pratinjau</div>
-              <p style={{ fontSize: 11, color: cs.muted }}>Dikelompokkan per tanggal dan tim. Hanya kelompok dengan total invoice lunas minimal Rp1.250.000 yang ditampilkan sebagai kandidat potensial; nilai bersih dan bonus baru pasti setelah HPP diperiksa. Pratinjau saja: isi HPP historis untuk memeriksa hitungan. Angka tidak disimpan, tidak menjadi bonus, dan tidak dibayarkan. HPP otomatis belum tersedia.</p>
+              <p style={{ fontSize: 11, color: cs.muted }}>Dikelompokkan per tanggal dan tim. Hanya kelompok dengan total invoice lunas minimal Rp1.250.000 yang ditampilkan sebagai kandidat potensial; nilai bersih dan bonus baru pasti setelah HPP diperiksa. Pratinjau saja: isi HPP historis untuk memeriksa hitungan. Angka tidak disimpan, tidak menjadi bonus, dan tidak dibayarkan. Sistem mencari biaya historis tertaut; usulannya harus diperiksa sebelum digunakan.</p>
+              {dailyHistorical.loading && <div style={{fontSize:11,color:cs.muted}}>Mencari sumber HPP historis…</div>}
+              {dailyHistorical.error && <div role="alert" style={{fontSize:11,color:cs.yellow}}>Sumber HPP tidak dapat dimuat: {dailyHistorical.error}. Tidak dianggap nol.</div>}
+              {Object.values(dailyHistorical.suggestions).some(item => item.available) && <button onClick={() => setDailyReviewHpp(previous => {
+                const next = { ...previous };
+                for (const [id, suggestion] of Object.entries(dailyHistorical.suggestions)) if (suggestion.available && (next[id] === undefined || next[id] === '')) next[id] = String(suggestion.total);
+                return next;
+              })} style={{marginBottom:8,padding:'7px 10px',borderRadius:7,border:`1px solid ${cs.accent}`,background:cs.card,color:cs.accent,cursor:'pointer'}}>Gunakan semua usulan HPP historis untuk simulasi</button>}
               {loadingBonus && <div>Memuat dasar perhitungan…</div>}
               {!loadingBonus && !bonusLoadError && dailyPreview && <>
                 {dailyPreview.issues.map(issue => <div key={issue.orderId} style={{color:cs.yellow,fontSize:11}}>{issue.orderId}: {issue.reason}</div>)}

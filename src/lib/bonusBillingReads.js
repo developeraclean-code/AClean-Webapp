@@ -65,3 +65,16 @@ export async function loadBonusBillingContext(supabase, periodOrders) {
   return { orders, invMap: Object.fromEntries(invoiceMap),
     bases: buildBonusBillingBases({ orders, invoices, parts: partRows }) };
 }
+
+// Read-only sources for a reviewable historical-cost suggestion. A failed
+// query rejects the entire load; it must not be mistaken for zero cost.
+export async function loadDailyHistoricalHppSources(supabase, orders) {
+  const ids = unique((orders || []).map(order => order.id));
+  if (!ids.length) return { transactions: [], expenses: [] };
+  const [transactions, expenses] = await Promise.all([
+    byIds(supabase, 'inventory_transactions', 'id,order_id,inventory_code,inventory_name,qty,type,unit_cost', 'order_id', ids),
+    byIds(supabase, 'expenses', 'id,order_id,category,amount,item_name,stock_linked_at,approval_status,deleted_at', 'order_id', ids),
+  ]);
+  return { transactions: transactions.filter(row => ['usage','adjustment'].includes(row.type)),
+    expenses: expenses.filter(row => row.category === 'material_purchase' && !row.deleted_at) };
+}
