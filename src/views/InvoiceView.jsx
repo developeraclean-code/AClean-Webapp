@@ -2358,25 +2358,22 @@ return (
                 <button onClick={() => invoiceReminderWA(inv)} style={{ background: cs.yellow + "22", border: "1px solid " + cs.yellow + "44", color: cs.yellow, padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12 }}>🔔 Reminder</button>
               </>
             )}
-            {/* Hapus Invoice — Owner only.
-                Allowed:
-                - PENDING_APPROVAL: invoice biasa belum approve
-                - ac_unit_sale (any status): admin batalin transaksi penjualan AC */}
-            {currentUser?.role === "Owner" && (inv.status === "PENDING_APPROVAL" || inv.invoice_type === "ac_unit_sale") && (
+            {/* Owner dapat menghapus invoice yang belum memiliki riwayat pembayaran.
+                Database tetap memeriksa pembayaran dan relasi secara atomik. */}
+            {currentUser?.role === "Owner" && (
               <button onClick={async () => {
-                const isAcSale = inv.invoice_type === "ac_unit_sale";
-                const warnPaid = isAcSale && (Number(inv.paid_amount) || 0) > 0
-                  ? `\n\n⚠️ Customer SUDAH BAYAR ${fmt(Number(inv.paid_amount) || 0)}. Pastikan refund sudah diproses sebelum hapus.`
-                  : "";
                 if (!await showConfirm({
                   icon: "🗑️", title: "Hapus Invoice?", danger: true,
-                  message: `Hapus invoice ${inv.id}?\n\nInvoice + invoice_items + payment history akan dihapus permanen.\nOrder install terkait tetap ada (linkage di-unset).${warnPaid}`,
+                  message: `Hapus invoice ${inv.id}?\n\nInvoice akan dihapus dan tautan order dilepas. Invoice dengan riwayat pembayaran tidak dapat dihapus; catatan pembayaran tetap disimpan.`,
                   confirmText: "Hapus Permanen"
                 })) return;
-                const { error } = await deleteInvoice(supabase, inv.id, auditUserName(), "OWNER_HAPUS_MANUAL");
+                const { data, error } = await deleteInvoice(supabase, inv.id, auditUserName(), "OWNER_HAPUS_MANUAL");
                 if (error) { showNotif("❌ Gagal hapus invoice: " + error.message); return; }
                 setInvoicesData(prev => prev.filter(i => i.id !== inv.id));
-                if (inv.job_id) await updateOrderStatus(supabase, inv.job_id, "COMPLETED", auditUserName(), { invoice_id: null });
+                if (Array.isArray(data?.orders)) {
+                  const changed = new Map(data.orders.map(order => [order.id, order]));
+                  setOrdersData(prev => prev.map(order => changed.has(order.id) ? { ...order, ...changed.get(order.id) } : order));
+                }
                 addAgentLog("INVOICE_DELETED", `Invoice ${inv.id} (${inv.customer}) dihapus oleh ${currentUser?.name}`, "WARNING");
                 showNotif("🗑️ Invoice " + inv.id + " berhasil dihapus");
               }} style={{ background: cs.red + "18", border: "1px solid " + cs.red + "33", color: cs.red, padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>🗑️ Hapus Invoice</button>
