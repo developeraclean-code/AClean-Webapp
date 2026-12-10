@@ -82,6 +82,19 @@ it('ignores free complain without invoice and keeps paid upgraded repairs in the
  expect(result.groups[0]).toMatchObject({revenue:1300000,amount:50000});
  expect(result.reviewGroups).toEqual([]);
 });
+it('excludes survey without invoice while counting paid work of the same team', () => {
+ const orders=[job('survey',['A','B'],0,{service:' Survey '}),job('repair',['A','B'],0,{service:'Repair'})];
+ const result=buildDailyTeamBonusPreview({orders,bases:{repair:basis('i1',1250000)},invoices:{i1:{status:'PAID'}},costForInvoice:()=>({total:0,missing:[]})});
+ expect(result.groups).toHaveLength(1);
+ expect(result.groups[0]).toMatchObject({revenue:1250000,amount:50000});
+ expect(result.groups[0].jobs.map(item=>item.id)).toEqual(['repair']);
+ expect(result.reviewGroups).toEqual([]);
+});
+it('flags a survey with a positive paid invoice rather than counting it silently', () => {
+ const result=buildDailyTeamBonusPreview({orders:[job('survey',['A','B'],0,{service:'SURVEY'})],bases:{survey:basis('i1',500000)},invoices:{i1:{status:'PAID',total:500000}},costForInvoice:()=>({total:0,missing:[]})});
+ expect(result.allGroups).toEqual([]);
+ expect(result.issues).toEqual([{orderId:'survey',reason:expect.stringContaining('Survey memiliki invoice berbayar')}]);
+});
 it('flags paid positive invoice still marked complain instead of treating it as upgraded', () => {
  const orders=[job('complain',['A','B'],0,{service:'Complain'})];
  const result=buildDailyTeamBonusPreview({orders,bases:{complain:basis('i1',400000)},invoices:{i1:{status:'PAID',total:400000}},costForInvoice:()=>({total:0,missing:[]})});

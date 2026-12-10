@@ -22,12 +22,12 @@ export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices =
     if (!order?.id || !order.date || order.date < DAILY_TEAM_BONUS_START) continue;
     const basis = bases[order.id];
     const invoice = invoices[basis?.invoiceId];
-    // A Complain is free until the order's service has actually been upgraded.
-    // A positive linked invoice while still labelled Complain is inconsistent;
-    // flag it rather than silently treating it as revenue or ignoring it.
-    if (String(order.service || '').trim().toLowerCase() === 'complain') {
+    // Free complaint and survey visits do not count as revenue or block their
+    // team. Flag an unexpected paid invoice for review, instead of counting it.
+    const service = String(order.service || '').trim().toLowerCase();
+    if (service === 'complain' || service === 'survey') {
       if (invoice && invoice.status === 'PAID' && Number(basis?.resolved ? basis.total : invoice.total) > 0)
-        issues.push({ orderId: order.id, reason: 'Complain memiliki invoice berbayar; periksa jenis layanan dan invoice' });
+        issues.push({ orderId: order.id, reason: `${service === 'survey' ? 'Survey' : 'Complain'} memiliki invoice berbayar; periksa jenis layanan dan invoice` });
       continue;
     }
     if (invoice && invoice.status !== 'PAID') continue;

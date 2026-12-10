@@ -711,6 +711,9 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
       const konteks = [...orders, ...komplain];
       const eligible = orders.filter(o => {
         if (existingOrderIds.has(o.id) && !retryBonusJobs.current.has(o.id)) return false;
+        // Survey is excluded from new bonus review; previously recorded bonus
+        // rows remain visible in the saved-bonus audit list.
+        if (String(o.service || '').trim().toLowerCase() === 'survey') return false;
         const basis = billing.bases[o.id], inv = scopedBonusInvoice(basis);
         const det = detectBonusFromInvoice(inv.materials_detail, o.service, bonusCategories);
         return (basis?.invoiceId && !basis.resolved) ||
