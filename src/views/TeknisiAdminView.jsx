@@ -772,6 +772,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   useEffect(() => { setDailyReviewHpp({}); }, [bonusMonth]);
   const dailyPreview = useMemo(() => dailyRules ? buildDailyTeamBonusPreview({
     orders: periodOrders, bases: periodBillingBases, invoices: periodInvMap, rules: dailyRules.rules,
+    excludedOrderIds: bonuses.filter(bonus => bonus.bonus_type === 'dismissed').map(bonus => bonus.order_id),
     costForInvoice: ({ order }) => {
       const raw = dailyReviewHpp[order.id];
       const value = Number(raw);
@@ -779,7 +780,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
       const suggestion = dailyHistorical.suggestions[order.id];
       return suggestion?.available ? { total:suggestion.total, missing:[] } : { total:0, missing:[{ reason:'HPP belum tersedia' }] };
     },
-  }) : null, [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp, dailyRules, dailyHistorical]);
+  }) : null, [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp, dailyRules, dailyHistorical, bonuses]);
 
   const handleDailyMaterialVoid = async (entry, reason) => {
     if (!bolehBayar || !entry?.id || !reason?.trim()) throw new Error('Akses atau alasan pembatalan tidak valid');
@@ -1014,9 +1015,11 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   // order hilang permanen dari daftar "belum di-review", tapi bisa Dikembalikan (hapus baris).
   const handleDismissOrder = async (order) => {
     const reason = (dismissForm?.reason || "").trim();
+    if (!reason) { showNotif?.("❌ Isi alasan tidak mendapat bonus"); return; }
     // Idempoten: jangan buat baris dismissed ganda (juga dijaga unique index DB).
-    const { data: exist } = await supabase.from("order_bonuses")
+    const { data: exist, error: checkError } = await supabase.from("order_bonuses")
       .select("id").eq("order_id", order.id).eq("bonus_type", "dismissed").limit(1);
+    if (checkError) { showNotif?.("⚠️ Status bonus belum dapat diperiksa. Muat ulang sebelum mencoba lagi."); return; }
     if (exist && exist.length > 0) {
       setDismissForm(null); closeBonusCard(order.id); loadBonuses();
       showNotif?.("ℹ️ Order ini sudah ditandai tidak dapat bonus.");
@@ -1314,10 +1317,10 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
                             <div style={{ fontSize: 12, color: "#fca5a5", fontWeight: 700, marginBottom: 4 }}>🚫 Tandai order ini TIDAK dapat bonus?</div>
                             <div style={{ fontSize: 11, color: cs.muted, marginBottom: 8 }}>Order hilang dari daftar review. Bisa dikembalikan lewat filter <strong>Void</strong>.</div>
                             <input value={dismissForm.reason} onChange={e => setDismissForm(f => ({ ...f, reason: e.target.value }))}
-                              placeholder="Alasan (opsional) — mis. Complain / salah kategori"
+                              placeholder="Alasan (wajib) — mis. pasang 1 unit / complain"
                               style={{ width: "100%", padding: "7px 9px", borderRadius: 6, border: "1px solid " + cs.border, background: cs.card, color: cs.text, fontSize: 12, boxSizing: "border-box", marginBottom: 8 }} />
                             <div style={{ display: "flex", gap: 8 }}>
-                              <button onClick={() => handleDismissOrder(o)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.red, border: "none", color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Ya, Tidak Ada Bonus</button>
+                              <button disabled={!dismissForm.reason.trim()} onClick={() => handleDismissOrder(o)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.red, border: "none", color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700, opacity: dismissForm.reason.trim() ? 1 : 0.5 }}>Ya, Tidak Ada Bonus</button>
                               <button onClick={() => setDismissForm(null)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.surface, border: "1px solid " + cs.border, color: cs.muted, cursor: "pointer", fontSize: 12 }}>Batal</button>
                             </div>
                           </div>

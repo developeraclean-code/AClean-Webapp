@@ -14,3 +14,9 @@ it('keeps voided records visible rather than automatically suggesting them again
 it('never guesses from an unresolved shared invoice',()=>{
  expect(dailyTeamMaterialSummary(group,{J1:{resolved:false,materials_detail:'[]'}},[],categories)).toEqual([]);
 });
+it('does not suggest new material bonuses for excluded jobs but preserves saved records',()=>{
+ const excludedGroup={jobs:[{id:'J1',excluded:true}]};
+ expect(dailyTeamMaterialSummary(excludedGroup,bases,[],categories)).toEqual([]);
+ const saved=[{id:'B1',order_id:'J1',bonus_type:'freon',status:'PENDING',total_amount:20000}];
+ expect(dailyTeamMaterialSummary(excludedGroup,bases,saved,categories)).toEqual([expect.objectContaining({id:'B1',saved:true})]);
+});

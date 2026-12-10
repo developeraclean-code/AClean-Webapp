@@ -26,8 +26,11 @@ export default function DailyTeamBonusCard({ group, bases, bonuses, categories, 
       <strong style={{ color: group.net == null ? cs.yellow : cs.green, fontSize: 12 }}>{group.billingUnresolved ? 'Invoice perlu diperiksa' : group.minimum != null && group.revenue < group.minimum ? 'Omzet belum memenuhi' : group.net == null ? 'Potensial · periksa HPP' : group.amount ? 'Simulasi memenuhi' : 'Tidak memenuhi'}</strong>
     </div>
     {group.jobs.map(job => <div key={job.id} style={{ borderTop: `1px solid ${cs.border}`, padding: '10px 14px', fontSize: 12 }}>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}><strong>{job.id} · {job.invoiceId || 'invoice belum pasti'}</strong><span>{job.revenue == null ? 'Nilai belum pasti' : money(job.revenue)}</span></div>
-      <details style={{ marginTop: 7 }}><summary style={{ cursor: 'pointer', color: cs.accent }}>HPP · {hppLabel(job.id)}</summary>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}><strong>{job.id} · {job.invoiceId || (job.excluded ? 'dikecualikan' : 'invoice belum pasti')}</strong><span>{job.excluded ? 'Dikeluarkan dari hitungan' : job.revenue == null ? 'Nilai belum pasti' : money(job.revenue)}</span></div>
+      {(bonuses || []).filter(bonus => bonus.order_id === job.id && bonus.bonus_type === 'dismissed').map(bonus => <div key={bonus.id} role="status" style={{marginTop:7,padding:8,borderRadius:6,border:`1px solid ${cs.red}`,color:cs.red,fontSize:11}}>
+        Bonus job ditandai tidak dapat bonus. Alasan: {bonus.void_reason || bonus.note || 'Tidak dicantumkan'}. Omzet dan HPP job ini dikeluarkan dari simulasi grup. Bonus lain yang sudah tercatat perlu diperiksa dan dibatalkan terpisah bila diperlukan.
+      </div>)}
+      {!job.excluded && <details style={{ marginTop: 7 }}><summary style={{ cursor: 'pointer', color: cs.accent }}>HPP · {hppLabel(job.id)}</summary>
         {historical.loading ? <p style={{color:cs.muted,fontSize:11}}>Menghitung biaya material…</p> : historical.suggestions?.[job.id]?.available ? <div style={{fontSize:11}}>
           <p style={{color:cs.yellow}}>Hitungan sistem: {money(historical.suggestions[job.id].total)} · {historical.suggestions[job.id].kind === 'historical' ? 'biaya historis' : 'estimasi dari invoice × harga beli saat ini'}. Periksa sebelum digunakan.</p>
           {historical.suggestions[job.id].lines.map((line, index) => <div key={index}>{line.name} · {line.source} · {money(line.amount)}</div>)}
@@ -35,7 +38,7 @@ export default function DailyTeamBonusCard({ group, bases, bonuses, categories, 
         </div> : <p style={{ color: cs.muted, fontSize: 11 }}>{historical.error || historical.suggestions?.[job.id]?.reason || 'Biaya belum tersedia'}. Periksa sebelum mengisi; input ini tidak disimpan.</p>}
         <div style={{ marginTop: 6 }}><button onClick={() => { if (!editingHpp[job.id] && (hpp[job.id] === undefined || hpp[job.id] === '') && historical.suggestions?.[job.id]?.available) onHppChange(job.id, String(historical.suggestions[job.id].total)); setEditingHpp(previous => ({ ...previous, [job.id]: !previous[job.id] })); }} style={{padding:'5px 8px',borderRadius:6,border:`1px solid ${cs.border}`,background:cs.surface,color:cs.text,cursor:'pointer'}}>{editingHpp[job.id] ? 'Tutup edit' : 'Edit HPP'}</button></div>
         {editingHpp[job.id] && <label>Biaya material (Rp) <input aria-label={`HPP ${job.id}`} type="number" min="0" step="any" value={hpp[job.id] ?? ''} onChange={event => onHppChange(job.id, event.target.value)} style={{ width: 150, padding: 6, background: cs.surface, color: cs.text, border: `1px solid ${cs.border}`, borderRadius: 6 }} /></label>}
-      </details>
+      </details>}
       {renderJobReview?.(job.id)}
       {renderJobBonuses?.(job.id)}
     </div>)}

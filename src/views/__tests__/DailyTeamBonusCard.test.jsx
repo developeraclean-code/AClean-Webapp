@@ -16,3 +16,7 @@ it('labels current invoice prices as an estimate',()=>{
  const html=renderToStaticMarkup(createElement(DailyTeamBonusCard,{group,bases:{},bonuses:[],categories:[],hpp:{},historical:{suggestions:{J1:{available:true,kind:'current',total:30000,lines:[{name:'Pipa',source:'HPP kini',amount:30000}]}}},onHppChange:()=>{}}));
  expect(html).toContain('estimasi HPP kini');expect(html).toContain('harga beli saat ini');expect(html).toContain('Edit HPP');
 });
+it('shows a previously dismissed job and its reason',()=>{
+ const html=renderToStaticMarkup(createElement(DailyTeamBonusCard,{group,bases:{},bonuses:[{id:'D1',order_id:'J1',bonus_type:'dismissed',status:'VOID',void_reason:'Pasang satu unit'}],categories:[],hpp:{},onHppChange:()=>{}}));
+ expect(html).toContain('Pasang satu unit');expect(html).toContain('dikeluarkan dari simulasi grup');
+});

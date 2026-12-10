@@ -71,6 +71,23 @@ it('includes every paid job of a team when their combined gross crosses the thre
  expect(result.groups[0].jobs.map(item=>item.id)).toEqual(['a','b','c']);
  expect(result.groups[0].net).toBeNull();
 });
+it('excludes a dismissed job and its HPP while keeping other team jobs', () => {
+ const orders=[job('a',['A','B']),job('b',['A','B'])];
+ const bases={a:basis('i1',3456000),b:basis('i2',1300000)};
+ const result=buildDailyTeamBonusPreview({orders,bases,invoices:{i1:{status:'PAID'},i2:{status:'PAID'}},excludedOrderIds:['a'],costForInvoice:({order})=>({total:order.id==='a'?1372000:0,missing:[]})});
+ expect(result.groups[0]).toMatchObject({revenue:1300000,cost:0,net:1300000,amount:50000});
+ expect(result.groups[0].jobs.find(item=>item.id==='a').excluded).toBe(true);
+});
+it('does not award a daily bonus when the only job is dismissed', () => {
+ const result=buildDailyTeamBonusPreview({orders:[job('a',['A','B'])],bases:{a:basis('i1',3456000)},invoices:{i1:{status:'PAID'}},excludedOrderIds:['a'],costForInvoice:()=>({total:1372000,missing:[]})});
+ expect(result.allGroups[0]).toMatchObject({revenue:0,net:0,amount:0});
+ expect(result.groups).toHaveLength(0);
+});
+it('dismissed jobs without invoices do not block the remaining team jobs', () => {
+ const result=buildDailyTeamBonusPreview({orders:[job('a',['A','B']),job('b',['A','B'])],bases:{b:basis('i2',1250000)},invoices:{i2:{status:'PAID'}},excludedOrderIds:['a'],costForInvoice:()=>({total:0,missing:[]})});
+ expect(result.reviewGroups).toEqual([]);
+ expect(result.groups[0]).toMatchObject({amount:50000,revenue:1250000});
+});
 
 it('ignores free complain without invoice and keeps paid upgraded repairs in the same team', () => {
  const orders=[job('a',['A','B']),job('free',['A','B'],0,{service:'Complain'}),job('repair',['A','B'],0,{service:'Repair'})];

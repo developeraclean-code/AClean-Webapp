@@ -15,9 +15,9 @@ export function dailyTeamBonusTier(date, netRevenue, rules = [{ effective: DAILY
 }
 
 // Results are review-only; missing HPP or invoice allocations must not become zero.
-export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices = {}, inventory = [], costForInvoice, rules = [{ effective: DAILY_TEAM_BONUS_START, tiers: DAILY_TEAM_BONUS_TIERS }] }) {
+export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices = {}, inventory = [], costForInvoice, excludedOrderIds = [], rules = [{ effective: DAILY_TEAM_BONUS_START, tiers: DAILY_TEAM_BONUS_TIERS }] }) {
   if (typeof costForInvoice !== 'function') throw new Error('Perhitungan HPP tidak tersedia');
-  const groups = new Map(), issues = [];
+  const groups = new Map(), issues = [], excluded = new Set(excludedOrderIds);
   for (const order of orders) {
     if (!order?.id || !order.date || order.date < DAILY_TEAM_BONUS_START) continue;
     const basis = bases[order.id];
@@ -30,7 +30,7 @@ export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices =
         issues.push({ orderId: order.id, reason: `${service === 'survey' ? 'Survey' : 'Complain'} memiliki invoice berbayar; periksa jenis layanan dan invoice` });
       continue;
     }
-    if (invoice && invoice.status !== 'PAID') continue;
+    if (!excluded.has(order.id) && invoice && invoice.status !== 'PAID') continue;
     const names = [...new Set([...(Array.isArray(order.assigned_members) ? order.assigned_members : []), order.teknisi, order.teknisi2, order.teknisi3, order.helper, order.helper2, order.helper3]
       .map(n => String(n || '').trim()).filter(Boolean))];
     const byName = new Map(names.map(name => [name.toLocaleLowerCase('id-ID'), name]));
@@ -39,8 +39,9 @@ export function buildDailyTeamBonusPreview({ orders = [], bases = {}, invoices =
     const key = JSON.stringify([order.date, ...members.map(n => n.toLocaleLowerCase('id-ID'))]);
     if (!groups.has(key)) groups.set(key, { key, date: order.date, members, jobs: [], revenue: 0, cost: 0, issues: [], billingUnresolved: false });
     const group = groups.get(key);
-    const entry = { id: order.id, invoiceId: basis?.invoiceId, service: order.service };
+    const entry = { id: order.id, invoiceId: basis?.invoiceId, service: order.service, excluded: excluded.has(order.id) };
     group.jobs.push(entry);
+    if (entry.excluded) continue;
     if (!invoice) { group.billingUnresolved = true; group.issues.push(`${order.id}: invoice belum tersedia atau tautannya perlu diperiksa`); continue; }
     if (!basis.resolved || basis.total == null || (!Number.isFinite(Number(basis.total)) || Number(basis.total) < 0)) {
       group.billingUnresolved = true; group.issues.push(`${order.id}: ${basis.reason || 'Dasar invoice belum pasti'}`); continue;
