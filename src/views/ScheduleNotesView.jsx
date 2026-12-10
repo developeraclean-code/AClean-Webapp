@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { planningWeek, estimatedEnd } from "../lib/teamPlanning.js";
 import { findScheduleNoteOrderMatches, parseScheduleNoteGroup, replaceScheduleNoteReviewRows, sameScheduleNoteReviews, scheduleNoteDraftForGroup, scheduleNoteJobErrors, scheduleNoteOrderLink, scheduleNoteReviewRows, scheduleNoteTeamPreset } from "../lib/scheduleNotePlanning.js";
 import "./ScheduleNotesView.css";
+import KeepNotesView from "./KeepNotesView.jsx";
 
 const STORE_PREFIX = "aclean_week_planner_v1:";
 const SYNC_PREFS_PREFIX = "aclean_week_planner_sync_v1:";
@@ -44,7 +45,7 @@ function cardDraftEntries(group, date, day, presets) {
   }));
 }
 
-export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [], teknisiData = [], incomingNote, onIncomingConsumed, onConfirmTeam, onWithdrawTeam, onWithdrawJob, approvalMode = false, onOpenPlanning, showNotif, supabase }) {
+function WeeklyScheduleNotesView({ currentUser, TODAY, ordersData = [], teknisiData = [], incomingNote, onIncomingConsumed, onConfirmTeam, onWithdrawTeam, onWithdrawJob, approvalMode = false, onOpenPlanning, showNotif, supabase }) {
   const key = localKey(currentUser);
   const syncPrefsKey = `${SYNC_PREFS_PREFIX}${currentUser?.id || currentUser?.email || "local"}`;
   const [book, setBook] = useState(() => readBook(key));
@@ -582,4 +583,17 @@ export default function ScheduleNotesView({ currentUser, TODAY, ordersData = [],
     </section></div>}
     {approvalMode && withdrawCandidate && <div className="week-sync-overlay"><section className="week-withdraw-dialog" role="dialog" aria-modal="true" aria-labelledby="week-withdraw-title"><h2 id="week-withdraw-title">OFF {withdrawCandidate.jobId ? withdrawCandidate.jobName || "job ini" : withdrawCandidate.name} dari Planning Order?</h2><p>{withdrawCandidate.jobId ? "Hanya job ini yang dibatalkan; job lain dalam tim tetap ON." : `Semua ${withdrawCandidate.orderIds.length} job tim ini akan dibatalkan.`} Hanya order PENDING tanpa pengiriman, pekerjaan, invoice, atau pembayaran yang boleh di-OFF. Catatan tetap tersimpan.</p><div><button disabled={withdrawBusy} onClick={() => setWithdrawCandidate(null)}>Tetap ON</button><button className="week-withdraw-confirm" disabled={withdrawBusy} onClick={withdrawTeam}>{withdrawBusy ? "Memeriksa…" : withdrawCandidate.jobId ? "OFF job ini" : "OFF semua job tim"}</button></div></section></div>}
   </main>;
+}
+
+export default function ScheduleNotesView(props) {
+  const [tab, setTab] = useState("schedule");
+  useEffect(() => { if (props.incomingNote) setTab("schedule"); }, [props.incomingNote]);
+  return <div className="notes-tabs-wrap">
+    <nav className="notes-tabs" aria-label="Bagian Papan Catatan">
+      <button type="button" aria-current={tab === "schedule" ? "page" : undefined} onClick={() => setTab("schedule")}>🗓️ Jadwal Mingguan</button>
+      <button type="button" aria-current={tab === "keep" ? "page" : undefined} onClick={() => setTab("keep")}>📌 Keep</button>
+    </nav>
+    <div hidden={tab !== "schedule"}><WeeklyScheduleNotesView {...props} /></div>
+    <div hidden={tab !== "keep"}><KeepNotesView currentUser={props.currentUser} supabase={props.supabase} /></div>
+  </div>;
 }

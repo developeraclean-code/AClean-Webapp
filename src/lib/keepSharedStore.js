@@ -1,0 +1,90 @@
+// Shared Keep writer. Server is authoritative; pending drafts remain in memory only.
+export class KeepSharedStore {
+  constructor(client, onChange) {
+    this.client = client;
+    this.onChange = onChange;
+    this.notes = [];
+    this.versions = new Map();
+    this.pending = new Map();
+    this.running = new Set();
+    this.failures = new Map();
+    this.timer = null;
+    this.revision = 0;
+    this.onChangeState = () => this.onChange?.({ notes: this.notes, pending: this.pending.size, failures: [...this.failures.values()] });
+  }
+  async load() {
+    const startedAtRevision = this.revision;
+    const rows = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await this.client.from('keep_notes').select('*').order('id').range(offset, offset + 499);
+      if (error) throw error;
+      rows.push(...(data || []));
+      if ((data || []).length < 500) break;
+    }
+    // A response begun before a local change or acknowledgement is stale.
+    if (startedAtRevision !== this.revision) return;
+    // Never overwrite an unsaved local edit with a polling result.
+    const local = new Map(this.notes.map(note => [note.id, note]));
+    const remote = rows.map(row => {
+      if (this.pending.has(row.id)) return local.get(row.id);
+      if (row.version < (this.versions.get(row.id) || 0)) return local.get(row.id);
+      this.versions.set(row.id, row.version);
+      return { ...row.body, id: row.id };
+    }).filter(Boolean);
+    for (const [id] of this.pending) if (!rows.some(row => row.id === id) && local.has(id)) remote.push(local.get(id));
+    this.notes = remote;
+    this.onChangeState();
+  }
+  save(next) {
+    this.revision++;
+    const previous = new Map(this.notes.map(note => [note.id, note]));
+    this.notes = next;
+    for (const note of next) {
+      if (JSON.stringify(note) === JSON.stringify(previous.get(note.id))) continue;
+      const pending = this.pending.get(note.id);
+      this.pending.set(note.id, { latest: note, attempt: pending?.attempt || null });
+    }
+    this.onChangeState();
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), 600);
+  }
+  async flush() {
+    await Promise.all([...this.pending.keys()].map(id => this.send(id)));
+  }
+  async send(id) {
+    if (this.running.has(id) || this.failures.has(id)) return;
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    const attempt = pending.attempt || { body: pending.latest, version: this.versions.get(id) || 0, mutation: crypto.randomUUID() };
+    pending.attempt = attempt;
+    this.running.add(id);
+    let result;
+    try {
+      result = await this.client.rpc('save_keep_note', { p_id: id, p_body: attempt.body, p_expected_version: attempt.version, p_mutation_id: attempt.mutation });
+    } catch (error) { result = { error }; }
+    this.running.delete(id);
+    if (result.error || !result.data?.row) {
+      this.failures.set(id, { id, message: result.error?.message || 'Respons simpan kosong', conflict: result.error?.code === '40001' });
+      this.onChangeState();
+      return;
+    }
+    this.versions.set(id, result.data.row.version);
+    this.revision++;
+    const current = this.pending.get(id);
+    if (JSON.stringify(current.latest) === JSON.stringify(attempt.body)) this.pending.delete(id);
+    else current.attempt = null;
+    this.onChangeState();
+    if (this.pending.has(id)) await this.send(id);
+  }
+  retry(id) { this.failures.delete(id); this.onChangeState(); return this.send(id); }
+  async discardDraft(id) {
+    // Explicit user choice only; fetch succeeds before discarding any draft.
+    const { data, error } = await this.client.from('keep_notes').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    this.revision++;
+    this.pending.delete(id); this.failures.delete(id);
+    this.notes = this.notes.filter(note => note.id !== id);
+    if (data) { this.versions.set(id, data.version); this.notes = [...this.notes, { ...data.body, id: data.id }]; }
+    this.onChangeState();
+  }
+}
