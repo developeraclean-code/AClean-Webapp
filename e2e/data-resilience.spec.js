@@ -6,7 +6,7 @@ const profile = { ...user, name: "Owner Simulasi", role: "Owner", active: true, 
 const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
 const token = { access_token: `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: id, aud: "authenticated", role: "authenticated", exp: 4102444800 })}.SIMULATED_SIGNATURE`, refresh_token: "SIMULATED_REFRESH", expires_in: 3600, token_type: "bearer", user };
 
-async function fixture(page, { role = "Owner", orders = [], invoices = [], suggestions = null, groupHandler = null, monthlyError = null } = {}) {
+async function fixture(page, { role = "Owner", orders = [], invoices = [], inventory = [], prices = [], keepNotes = [], suggestions = null, groupHandler = null, monthlyError = null } = {}) {
   const roleProfile = { ...profile, role };
   const state = { mode: "healthy", auth: "healthy", active: 0, peak: 0, failedReads: 0, authCalls: 0, profileLists: 0, invoiceReads: [], external: [], writes: [], errors: [], releaseAuth: null };
   page.on("pageerror", error => state.errors.push(error.message));
@@ -56,6 +56,9 @@ async function fixture(page, { role = "Owner", orders = [], invoices = [], sugge
         { key: "wa_payment_inbox_enabled", value: "false" }, { key: "wa_provider", value: "fonnte" },
       ]);
       if (table === "orders") return await fulfill(orders);
+      if (table === "inventory") return await fulfill(inventory);
+      if (table === "price_list") return await fulfill(prices);
+      if (table === "keep_notes") return await fulfill(keepNotes);
       if (table === 'invoices') return await fulfill(invoices);
       if (table === "payment_suggestions") return await fulfill(suggestions || []);
       return await fulfill([]);
@@ -314,4 +317,41 @@ test("Owner can navigate Dashboard, Invoice and Keep on a narrow phone", async (
   await expect(page.getByText("Invoice", { exact: true }).first()).toBeVisible();
   expect(state.external).toEqual([]);
   expect(state.errors).toEqual([]);
+});
+
+
+test("Mobile cards remain compact and operational across owner menus", async ({ page }) => {
+  const note = { id: "note-synthetic", title: "Catatan simulasi", section: "active", color: "slate", pinned: true, updatedAt: Date.now(), days: { Kamis: "Jadwal panjang\n".repeat(60) } };
+  const state = await fixture(page, {
+    orders: [{ id: "JOB-SIM-001", customer: "Pelanggan Simulasi", phone: "628110000000", date: "2026-12-11", time: "09:00", status: "CONFIRMED", service: "Cleaning", units: 1, teknisi: "Teknisi Simulasi", address: "Alamat simulasi" }],
+    inventory: [{ id: "inv-sim", code: "SIM-MAT", name: "Material Simulasi", unit: "pcs", purchase_price: 1000, stock: 3, reorder: 1, status: "OK" }],
+    prices: [{ id: "price-sim", service: "Cleaning", type: "Simulasi", price: 100000, is_active: true }],
+    keepNotes: [{ id: note.id, version: 1, body: note }],
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/"); await enter(page);
+  const menu = page.getByRole("button", { name: "☰ Menu", exact: true });
+  const open = async name => { await menu.click(); const target = page.getByRole("button", { name, exact: false }).last(); await target.scrollIntoViewIfNeeded(); await target.click(); };
+  await open("Papan Catatan");
+  await page.getByRole("button", { name: "📌 Keep" }).click();
+  const card = page.locator(".keep-card").first();
+  await expect(card).toBeVisible();
+  expect((await card.boundingBox()).height).toBeLessThan(300);
+  await card.getByRole("button", { name: /Buka Catatan simulasi/ }).click();
+  await expect(page.getByRole("dialog", { name: "Edit catatan" })).toBeVisible();
+  await page.getByRole("button", { name: "Selesai", exact: true }).click();
+  await page.getByRole("button", { name: "📋 Order", exact: true }).click();
+  await expect(page.locator(".mobile-orders-table")).toBeVisible();
+  await expect(page.getByText("Pelanggan Simulasi")).toBeVisible();
+  await open("Inventori");
+  await expect(page.locator(".mobile-inventory-table")).toBeVisible();
+  await expect(page.getByText("Material Simulasi")).toBeVisible();
+  await open("Price List");
+  await expect(page.locator(".mobile-price-table")).toBeVisible();
+  await expect(page.getByText("Simulasi", { exact: true })).toBeVisible();
+  await open("Stok Material");
+  await expect(page.getByText("Stok & Tracking Material")).toBeVisible();
+  await page.getByRole("button", { name: "📅 Jadwal", exact: true }).click();
+  await expect(page.getByText("Jadwal Pengerjaan")).toBeVisible();
+  expect(state.external).toEqual([]); expect(state.errors).toEqual([]);
 });

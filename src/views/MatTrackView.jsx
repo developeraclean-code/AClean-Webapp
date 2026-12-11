@@ -303,7 +303,7 @@ function PendingAiMaterialTab({ supabase, showNotif, currentUser, addAgentLog })
         const adaInti = itemInti.length > 0;
         const photo = fotoSrc(r.r2_url || r.image_url);
         return (
-          <div key={r.id} style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: 12, display: "grid", gridTemplateColumns: photo ? "160px 1fr" : "1fr", gap: 12 }}>
+          <div key={r.id} className="mobile-material-photo" style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: 12, display: "grid", gridTemplateColumns: photo ? "160px 1fr" : "1fr", gap: 12 }}>
             {photo && (
               <a href={photo} target="_blank" rel="noreferrer">
                 <img src={photo} alt="material" style={{ width: 160, height: 200, objectFit: "cover", borderRadius: 8, border: "1px solid " + cs.border }}
@@ -1141,7 +1141,7 @@ const exportMaterialCsv = () => {
 };
 
 return (
-  <div style={{ display: "grid", gap: 16 }}>
+  <div className="owner-mobile-page material-track-page" style={{ display: "grid", gap: 16 }}>
     {/* Header */}
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
       <div>
@@ -1163,7 +1163,7 @@ return (
 
     {/* Tab Switcher: Stok vs Laporan Freon */}
     {isOwnerAdmin && (
-      <div style={{ display: "flex", gap: 4, background: cs.surface, borderRadius: 10, padding: 4, alignSelf: "flex-start", flexWrap: "wrap" }}>
+      <div className="mobile-tabs" style={{ display: "flex", gap: 4, background: cs.surface, borderRadius: 10, padding: 4, alignSelf: "flex-start", flexWrap: "wrap" }}>
         {[
           { id: "stok",           label: "📦 Stok & Tracking" },
           { id: "pending_ai",     label: "🤖 Pending AI Material" },
@@ -1239,7 +1239,7 @@ return (
         </div>
 
         {/* Summary cards */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+        <div className="mobile-material-summary" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
           {[
             { label: "Total Freon Terpakai", value: freonReport.totalKg.toFixed(1) + " kg", sub: freonReport.txCount + " transaksi", color: cs.accent },
             { label: "Estimasi Biaya", value: "Rp " + freonReport.totalCost.toLocaleString("id-ID"), sub: "berdasarkan harga/kg", color: cs.green },
@@ -1353,7 +1353,7 @@ return (
           </div>
 
           {/* Summary cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+          <div className="mobile-material-summary" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
             {[
               { label: "Total Pipa Terpakai", value: rpt.totalQty.toFixed(1) + " m", sub: rpt.txCount + " transaksi", color: "#f97316" },
               { label: "Estimasi Biaya", value: "Rp " + rpt.totalCost.toLocaleString("id-ID"), sub: "berdasarkan harga/m", color: cs.green },
@@ -1467,7 +1467,7 @@ return (
           </div>
 
           {/* Summary cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+          <div className="mobile-material-summary" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
             {[
               { label: "Total Kabel Terpakai", value: rpt.totalQty.toFixed(1) + " m", sub: rpt.txCount + " transaksi", color: "#a78bfa" },
               { label: "Estimasi Biaya", value: "Rp " + rpt.totalCost.toLocaleString("id-ID"), sub: "berdasarkan harga/m", color: cs.green },

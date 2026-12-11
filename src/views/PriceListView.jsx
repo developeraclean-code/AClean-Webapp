@@ -168,7 +168,7 @@ function AcPriceTab({ supabase, currentUser, showNotif, showConfirm, fmt }) {
         <div style={{ background: cs.card, borderRadius: 14, padding: 40, textAlign: "center", color: cs.muted }}>Tidak ada item ditemukan</div>
       ) : (
         <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, overflow: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 750 }}>
+          <table className="mobile-card-table mobile-ac-price-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 750 }}>
             <thead>
               <tr style={{ background: cs.surface, borderBottom: "1px solid " + cs.border }}>
                 {["Brand", "Seri / Varian", "Tipe", "Kapasitas", "Harga Unit", "Inc. Pasang", canEdit ? "Aksi" : ""].filter(Boolean).map(h => (
@@ -465,7 +465,7 @@ function PriceListView({ priceListData, setPriceListData, priceListSvcTab, setPr
           </div>
         ) : (
           <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <table className="mobile-card-table mobile-price-table" style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr style={{ background: cs.surface, borderBottom: "1px solid " + cs.border }}>
                   {["Layanan", "Tipe / Keterangan", "Harga", "Status", "Aksi"].map(h => (

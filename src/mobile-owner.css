@@ -1,0 +1,44 @@
+/* Tampilan kartu hanya untuk tabel operasional pada layar ponsel. */
+@media (max-width: 767px) {
+  .owner-mobile-page { min-width: 0; }
+  .mobile-tabs { max-width: 100%; overflow-x: auto; flex-wrap: nowrap !important; -webkit-overflow-scrolling: touch; }
+  .mobile-tabs > button { flex: 0 0 auto; min-height: 44px; white-space: nowrap; }
+  .mobile-card-table, .mobile-card-table tbody, .mobile-card-table tr, .mobile-card-table td { display: block; width: 100%; min-width: 0 !important; }
+  .mobile-card-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .mobile-card-table tr { padding: 12px; }
+  .mobile-card-table td { display: flex; align-items: baseline; gap: 10px; padding: 5px 2px !important; overflow-wrap: anywhere; }
+  .mobile-card-table td::before { flex: 0 0 92px; color: #91a4bd; font: 600 11px/1.4 system-ui, sans-serif; }
+  .mobile-card-table td > div { min-width: 0; }
+  .mobile-card-table td button { min-height: 40px; min-width: 40px; }
+  .mobile-card-table td input, .mobile-card-table td select { min-width: 0; max-width: 100%; }
+  .mobile-orders-table td:nth-child(1)::before { content: 'Job ID'; }
+  .mobile-orders-table td:nth-child(2)::before { content: 'Customer'; }
+  .mobile-orders-table td:nth-child(3)::before { content: 'Layanan'; }
+  .mobile-orders-table td:nth-child(4)::before { content: 'Tim'; }
+  .mobile-orders-table td:nth-child(5)::before { content: 'Tanggal / jam'; }
+  .mobile-orders-table td:nth-child(6)::before { content: 'Status'; }
+  .mobile-orders-table td:nth-child(7)::before { content: 'Aksi'; }
+  .mobile-inventory-table td:nth-child(1)::before { content: 'Kode'; }
+  .mobile-inventory-table td:nth-child(2)::before { content: 'Material'; }
+  .mobile-inventory-table td:nth-child(3)::before { content: 'Satuan'; }
+  .mobile-inventory-table td:nth-child(4)::before { content: 'HPP'; }
+  .mobile-inventory-table td:nth-child(5)::before { content: 'Stok'; }
+  .mobile-inventory-table td:nth-child(6)::before { content: 'Reorder'; }
+  .mobile-inventory-table td:nth-child(7)::before { content: 'Status'; }
+  .mobile-inventory-table td:nth-child(8)::before { content: 'Aksi'; }
+  .mobile-price-table td:nth-child(1)::before { content: 'Layanan'; }
+  .mobile-price-table td:nth-child(2)::before { content: 'Tipe'; }
+  .mobile-price-table td:nth-child(3)::before { content: 'Harga'; }
+  .mobile-price-table td:nth-child(4)::before { content: 'Status'; }
+  .mobile-price-table td:nth-child(5)::before { content: 'Aksi'; }
+  .mobile-ac-price-table td:nth-child(1)::before { content: 'Brand'; }
+  .mobile-ac-price-table td:nth-child(2)::before { content: 'Seri / varian'; }
+  .mobile-ac-price-table td:nth-child(3)::before { content: 'Tipe'; }
+  .mobile-ac-price-table td:nth-child(4)::before { content: 'Kapasitas'; }
+  .mobile-ac-price-table td:nth-child(5)::before { content: 'Harga unit'; }
+  .mobile-ac-price-table td:nth-child(6)::before { content: 'Termasuk pasang'; }
+  .mobile-ac-price-table td:nth-child(7)::before { content: 'Aksi'; }
+  .mobile-material-summary { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+  .mobile-material-summary > div { min-width: 0; overflow-wrap: anywhere; }
+  .mobile-material-photo { grid-template-columns: minmax(0, 1fr) !important; }
+}

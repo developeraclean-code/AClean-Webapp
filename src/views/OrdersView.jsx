@@ -38,7 +38,7 @@ const totPgO = Math.ceil(filtered.length / ORDER_PAGE_SIZE) || 1;
 const curPgO = Math.min(orderPage, totPgO);
 const pageData = filtered.slice((curPgO - 1) * ORDER_PAGE_SIZE, curPgO * ORDER_PAGE_SIZE);
 return (
-  <div style={{ display: "grid", gap: 14 }}>
+  <div className="owner-mobile-page" style={{ display: "grid", gap: 14 }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
       <div style={{ fontWeight: 700, fontSize: 18, color: cs.text, display: "flex", alignItems: "center", gap: 10 }}>
         📋 Order Masuk <span style={{ fontSize: 13, color: cs.muted, fontWeight: 400 }}>({filtered.length})</span>
@@ -181,7 +181,7 @@ return (
       )}
     </div>
     <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, overflow: "hidden" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+      <table className="mobile-card-table mobile-orders-table" style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ background: cs.surface, borderBottom: "1px solid " + cs.border }}>
             {["Job ID", "Customer", "Service", "Teknisi", "Tgl/Jam", "Status", "Aksi"].map(h => (

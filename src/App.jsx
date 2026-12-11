@@ -1,3 +1,4 @@
+import "./mobile-owner.css";
 import { ARA_INTERNAL_DEFAULT, resolveAraBrain } from "./lib/araPolicy.js";
 import { planningWeekOffset } from "./lib/teamPlanning.js";
 import { useState, useEffect, useRef, useCallback, useMemo, Component, lazy, Suspense } from "react";

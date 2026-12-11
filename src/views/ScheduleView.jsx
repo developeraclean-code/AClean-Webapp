@@ -84,7 +84,7 @@ const kirimReportCard = async (order) => {
 };
 
 return (
-  <div style={{ display: "grid", gap: 14 }}>
+  <div className="owner-mobile-page" style={{ display: "grid", gap: 14 }}>
     {/* Header — kondisional per role */}
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
       <div>
@@ -486,13 +486,13 @@ return (
                           <div style={{ fontSize: 9, color: cs.muted }}>–{o.time_end || hitungJamSelesai(o.time, o.service, o.units)}</div>
                           <div style={{ fontSize: 9, color: cs.muted }}>{(o.date || "").slice(5)}</div>
                         </div>
-                        <div style={{ flex: 1 }}>
+                        <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
                             <span style={{ fontFamily: "monospace", fontWeight: 800, color: cs.accent, fontSize: 12 }}>{o.id}</span>
                             <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 99, background: (statusColor[o.status] || cs.muted) + "22", color: statusColor[o.status] || cs.muted, border: "1px solid " + (statusColor[o.status] || cs.muted) + "44", fontWeight: 700 }}>{statusLabel[o.status] || o.status}</span>
                           </div>
                           <div style={{ fontSize: 13, fontWeight: 700, color: cs.text, marginBottom: 4 }}>{o.customer}</div>
-                          <div style={{ fontSize: 12, color: cs.muted, display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 14px" }}>
+                          <div style={{ fontSize: 12, color: cs.muted, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: "2px 14px" }}>
                             <span>🔧 {o.service} · {o.units} unit</span>
                             <span style={{ color: techColors[o.teknisi] || cs.muted }}>👷 {o.teknisi}{o.helper ? " + " + o.helper : ""}</span>
                             <span>📍 {(o.address || "-").slice(0, 32)}...</span>

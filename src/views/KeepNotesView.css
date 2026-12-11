@@ -99,7 +99,11 @@
   .keep-create { width: 100%; min-height: 46px; }
   .keep-notice { margin: 18px 0; padding: 12px; }
   .keep-filters button { flex: 1; min-height: 44px; padding: 8px 5px; }
-  .keep-grid { columns: 1; }
+  .keep-grid { columns: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .keep-card { display: block; margin: 0; height: auto; min-height: 0; }
+  .keep-card-preview { max-height: 115px; }
+  .keep-day-preview { margin: 6px 0; padding: 8px; }
+  .keep-card-content p { line-height: 1.45; margin: 7px 0; }
   .keep-card-content { padding: 16px 16px 8px; }
   .keep-card-footer { padding-left: 16px; }
   .keep-card-footer button { min-width: 44px; min-height: 44px; }

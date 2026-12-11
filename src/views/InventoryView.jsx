@@ -21,7 +21,7 @@ function InventoryView({
 
   if (activeTab === "toolbag") {
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+      <div className="owner-mobile-page" style={{ display: "grid", gap: 16 }}>
         <InventoryTabs activeTab={activeTab} setActiveTab={setActiveTab} />
         <Suspense fallback={<div style={{ padding: 24, color: cs.muted, fontSize: 13 }}>Loading Tas Teknisi...</div>}>
           <ToolBagView supabase={supabase} currentUser={currentUser} showNotif={showNotif} showConfirm={showConfirm} />
@@ -84,7 +84,7 @@ function InventoryView({
       </div>
       <div style={{ fontSize: 12, color: cs.muted }}>{searchInventory ? <>Ditemukan <b style={{ color: cs.accent }}>{filteredInvt.length}</b> dari {inventoryData.length} item</> : <><b style={{ color: cs.accent }}>{inventoryData.length}</b> item total</>}</div>
       <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, overflow: "hidden" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+        <table className="mobile-card-table mobile-inventory-table" style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ background: cs.surface, borderBottom: "1px solid " + cs.border }}>
               {["Kode", "Nama Material", "Satuan", "HPP (Beli)", "Stok", "Reorder", "Status", "Aksi"].map(h => (
@@ -175,7 +175,7 @@ function InventoryTabs({ activeTab, setActiveTab }) {
     { id: "alat",     label: "🛠 Alat Kantor" }
   ];
   return (
-    <div style={{ display: "flex", gap: 4, borderBottom: "1px solid " + cs.border, marginBottom: 4 }}>
+    <div className="mobile-tabs" style={{ display: "flex", gap: 4, borderBottom: "1px solid " + cs.border, marginBottom: 4 }}>
       {tabs.map(t => {
         const isActive = activeTab === t.id;
         return (
