@@ -13,7 +13,7 @@ function server() {
       const old = rows.get(args.p_id);
       if (old?.mutation === args.p_mutation_id) return { data: { row: old } };
       if ((old?.version || 0) !== args.p_expected_version) return { error: { code: '40001', message: 'konflik' } };
-      const row = { id: args.p_id, body: args.p_body, version: (old?.version || 0) + 1, mutation: args.p_mutation_id };
+      const row = { id: args.p_id, body: args.p_body, version: (old?.version || 0) + 1, mutation: args.p_mutation_id, updated_at: '2026-12-11T03:10:00Z', updated_by: 'Admin' };
       rows.set(row.id, row); return { data: { row } };
     },
   } };
@@ -23,7 +23,9 @@ describe('Keep shared storage', () => {
   it('shares edits and detects concurrent updates without discarding the draft', async () => {
     const api = server(); const a = new KeepSharedStore(api.client, vi.fn()); const b = new KeepSharedStore(api.client, vi.fn());
     await a.load(); a.save([{ id: 'one', title: 'awal' }]); await a.flush();
-    await b.load(); a.save([{ id: 'one', title: 'Owner' }]); await a.flush();
+    await b.load(); expect(b.saved.get('one')).toEqual({ at: '2026-12-11T03:10:00Z', by: 'Admin' });
+    a.save([{ id: 'one', title: 'Owner' }]); await a.flush();
+    expect(a.saved.get('one')).toEqual({ at: '2026-12-11T03:10:00Z', by: 'Admin' });
     b.save([{ id: 'one', title: 'Admin' }]); await b.flush();
     expect(b.failures.get('one').conflict).toBe(true); expect(b.notes[0].title).toBe('Admin');
     await b.load(); expect(b.notes[0].title).toBe('Admin');

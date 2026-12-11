@@ -5,12 +5,13 @@ export class KeepSharedStore {
     this.onChange = onChange;
     this.notes = [];
     this.versions = new Map();
+    this.saved = new Map();
     this.pending = new Map();
     this.running = new Set();
     this.failures = new Map();
     this.timer = null;
     this.revision = 0;
-    this.onChangeState = () => this.onChange?.({ notes: this.notes, pending: this.pending.size, failures: [...this.failures.values()] });
+    this.onChangeState = () => this.onChange?.({ notes: this.notes, pending: this.pending.size, pendingIds: [...this.pending.keys()], saved: Object.fromEntries(this.saved), failures: [...this.failures.values()] });
   }
   async load() {
     const startedAtRevision = this.revision;
@@ -29,6 +30,7 @@ export class KeepSharedStore {
       if (this.pending.has(row.id)) return local.get(row.id);
       if (row.version < (this.versions.get(row.id) || 0)) return local.get(row.id);
       this.versions.set(row.id, row.version);
+      this.saved.set(row.id, { at: row.updated_at, by: row.updated_by });
       return { ...row.body, id: row.id };
     }).filter(Boolean);
     for (const [id] of this.pending) if (!rows.some(row => row.id === id) && local.has(id)) remote.push(local.get(id));
@@ -69,6 +71,7 @@ export class KeepSharedStore {
       return;
     }
     this.versions.set(id, result.data.row.version);
+    this.saved.set(id, { at: result.data.row.updated_at, by: result.data.row.updated_by });
     this.revision++;
     const current = this.pending.get(id);
     if (JSON.stringify(current.latest) === JSON.stringify(attempt.body)) this.pending.delete(id);
@@ -84,7 +87,8 @@ export class KeepSharedStore {
     this.revision++;
     this.pending.delete(id); this.failures.delete(id);
     this.notes = this.notes.filter(note => note.id !== id);
-    if (data) { this.versions.set(id, data.version); this.notes = [...this.notes, { ...data.body, id: data.id }]; }
+    if (data) { this.versions.set(id, data.version); this.saved.set(id, { at: data.updated_at, by: data.updated_by }); this.notes = [...this.notes, { ...data.body, id: data.id }]; }
+    else { this.versions.delete(id); this.saved.delete(id); }
     this.onChangeState();
   }
 }
