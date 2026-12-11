@@ -88,3 +88,33 @@
 .keep-job div { min-width:0; flex:1 1 180px; }.keep-job small { display:block; color:#a9bdcd; margin-top:4px; overflow-wrap:anywhere; }.keep-job label { color:#b9cad7; display:grid; gap:4px; }.keep-job select { color:#edf5fb; background:#112438; border:1px solid #486077; border-radius:6px; padding:6px; max-width:180px; }
 .keep-job-hint { color:#91a9bb; font-size:11px; margin:9px 0 0; line-height:1.5; }
 .keep-planning-job { margin:10px 0; padding:12px; border:1px solid #34516b; border-radius:8px; background:#0c1c2d; }.keep-planning-job p { margin:6px 0; }.keep-planning-job small { color:#9fc7c3; line-height:1.5; }
+
+/* Mobile: ruang sentuh dan editor tetap nyaman saat keyboard terbuka. */
+@media (max-width: 600px) {
+  .notes-tabs { overflow-x: auto; overscroll-behavior-inline: contain; }
+  .notes-tabs button { flex: 1 0 auto; min-height: 44px; }
+  .keep-view { padding-top: 18px; }
+  .keep-header { gap: 14px; }
+  .keep-header h1 { font-size: 27px; }
+  .keep-create { width: 100%; min-height: 46px; }
+  .keep-notice { margin: 18px 0; padding: 12px; }
+  .keep-filters button { flex: 1; min-height: 44px; padding: 8px 5px; }
+  .keep-grid { columns: 1; }
+  .keep-card-content { padding: 16px 16px 8px; }
+  .keep-card-footer { padding-left: 16px; }
+  .keep-card-footer button { min-width: 44px; min-height: 44px; }
+  .keep-overlay, .keep-day-overlay { padding: 0; align-items: stretch; }
+  .keep-editor, .keep-day-editor { width: 100%; height: 100dvh; border-radius: 0; padding: 14px 14px max(14px, env(safe-area-inset-bottom)); }
+  .keep-editor-top input { min-width: 0; }
+  .keep-editor-bottom { gap: 8px; padding-top: 10px; }
+  .keep-editor-actions { width: 100%; }
+  .keep-editor-actions button { min-height: 40px; }
+  .keep-editor-actions .keep-done { margin-left: auto; min-width: 86px; }
+  .keep-swatch { width: 34px; height: 34px; }
+  .keep-day { padding: 12px; }
+  .keep-day-heading, .keep-team-heading { flex-wrap: wrap; }
+  .keep-day-heading-actions { justify-content: flex-start; }
+  .keep-day-heading-actions button, .keep-team-heading button, .keep-add-team { min-height: 40px; }
+  .keep-team-heading > div { flex-wrap: wrap; }
+  .keep-job label, .keep-job select { width: 100%; max-width: none; }
+}

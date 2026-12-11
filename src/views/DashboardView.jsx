@@ -418,12 +418,12 @@ const techColors = Object.fromEntries(
 
 return (
   <div style={{ display: "grid", gap: 20 }}>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: isMobile ? "stretch" : "center", flexDirection: isMobile ? "column" : "row", gap: 14 }}>
       <div>
         <div style={{ fontWeight: 800, fontSize: 22, color: cs.text }}>Selamat pagi, {greeting} 👋</div>
         <div style={{ fontSize: 13, color: cs.muted }}>{hariIni} · ARA aktif memantau</div>
       </div>
-      <div style={{ display: "flex", gap: 10 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {/* Rekap Hari Ini — tombol ringkas di dashboard */}
         {(currentUser?.role === "Owner" || currentUser?.role === "Admin") && (
           <button onClick={() => triggerRekapHarian(TODAY)}
@@ -950,7 +950,7 @@ return (
           </div>
 
           {/* Summary bar */}
-          <div style={{ display: "grid", gridTemplateColumns: `repeat(${summaryItems.length},1fr)`, borderBottom: "1px solid " + cs.border }}>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,minmax(0,1fr))" : `repeat(${summaryItems.length},1fr)`, borderBottom: "1px solid " + cs.border }}>
             {summaryItems.map(s => (
               <div key={s.lbl} style={{ padding: "10px 14px", borderRight: "1px solid " + cs.border }}>
                 <div style={{ fontWeight: 800, fontSize: s.lbl === "Estimasi Pemasukan" ? 13 : 20, color: s.color }}>{s.val}</div>
@@ -959,6 +959,9 @@ return (
             ))}
           </div>
 
+          {isMobile && <div style={{ padding: "8px 14px", color: cs.muted, fontSize: 11 }}>Geser tabel ke samping untuk melihat semua kolom →</div>}
+          <div role="region" aria-label="Tabel pekerjaan harian, dapat digeser ke samping" tabIndex={0} style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+          <div style={{ minWidth: isMobile ? 950 : 0 }}>
           {/* Grid header */}
           <div style={{ display: "grid", gridTemplateColumns: COLS, background: cs.surface, borderBottom: "1px solid " + cs.border }}>
             {colH("Detail Job")}
@@ -1069,9 +1072,11 @@ return (
             );
           })}
 
+          </div>
+          </div>
           {/* Footer operasional — Owner & Admin */}
           {gridOrders.length > 0 && (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px", background: cs.surface, borderTop: "2px solid " + cs.border, gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px", background: cs.surface, borderTop: "2px solid " + cs.border, gap: 14, flexWrap: "wrap" }}>
               <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", fontSize: 11, fontWeight: 700, color: cs.muted, gap: 14 }}>
                 TOTAL HARI INI
                 <span style={{ color: cs.accent }}>{totalOrders} Order</span>

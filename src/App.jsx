@@ -4573,6 +4573,8 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
         @media (max-width: 768px) {
           .hide-mobile { display: none !important; }
           .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+          .invoice-card-actions > button { min-height: 44px; flex: 1 1 145px; }
+          .invoice-card-actions > button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
         }
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
@@ -4641,7 +4643,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
       </div>}
 
       {/* ── MAIN CONTENT ── */}
-      <div style={{ flex: 1, overflowY: "auto", paddingBottom: isMobile ? "70px" : 0 }}>
+      <div style={{ flex: 1, overflowY: "auto", paddingBottom: isMobile ? "calc(84px + env(safe-area-inset-bottom, 0px))" : 0 }}>
         <div style={{ padding: isMobile ? "12px" : "20px 24px", maxWidth: 1200 }}>
           {/* Mobile top bar */}
           {isMobile && (
@@ -4690,7 +4692,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
           {/* Drawer menu — tampil saat More diklik */}
           {mobileDrawerOpen && (
             <div style={{ position: "fixed", inset: 0, zIndex: 550, background: "#000a" }} onClick={() => setMobileDrawerOpen(false)}>
-              <div style={{ position: "absolute", bottom: 64, left: 0, right: 0, background: cs.surface, borderRadius: "20px 20px 0 0", padding: "16px 12px 8px", border: "1px solid " + cs.border }}
+              <div style={{ position: "absolute", bottom: "calc(64px + env(safe-area-inset-bottom, 0px))", left: 0, right: 0, maxHeight: "calc(100dvh - 90px - env(safe-area-inset-bottom, 0px))", overflowY: "auto", overscrollBehavior: "contain", background: cs.surface, borderRadius: "20px 20px 0 0", padding: "16px 12px 16px", border: "1px solid " + cs.border }}
                 onClick={e => e.stopPropagation()}>
                 <div style={{ textAlign: "center", marginBottom: 12 }}>
                   <div style={{ width: 36, height: 4, background: cs.border, borderRadius: 2, margin: "0 auto" }} />
@@ -4738,7 +4740,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
                 <span style={{ fontSize: 9, fontWeight: 600 }}>{item.label}</span>
               </button>
             ))}
-            <button onClick={() => setMobileDrawerOpen(o => !o)}
+            <button aria-expanded={mobileDrawerOpen} onClick={() => setMobileDrawerOpen(o => !o)}
               style={{
                 flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, padding: "8px 4px 10px", background: "none", border: "none", cursor: "pointer",
                 color: mobileDrawerOpen ? cs.accent : cs.muted,

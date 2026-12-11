@@ -1948,11 +1948,11 @@ return (
           background: isSelected ? cs.accent + "12" : cs.card,
           border: "2px solid " + (isSelected ? cs.accent : (statusColor[inv.status] || cs.border) + "44"),
           opacity: atCapacity ? 0.5 : 1,
-          borderRadius: 14, padding: 18,
+          borderRadius: 14, padding: isMobile ? 12 : 18, minWidth: 0,
           transition: "all 0.15s",
         }}>
           <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
               {mergeMode && (
                 <input
                   type="checkbox"
@@ -2111,7 +2111,7 @@ return (
             Kas diterima <b>{fmt(invoiceCashReceived(inv))}</b> + potongan PPh estimasi (nonkas) <b>{fmt(Number(inv.withheld_amount))}</b>.
             <div style={{ color: cs.yellow, marginTop: 4 }}>Bukti potong pajak belum diverifikasi. Lihat rincian di Catat Pembayaran. Koreksi/revert memerlukan pembalikan terverifikasi.</div>
           </div>}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className="invoice-card-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button onClick={() => { setSelectedInvoice(inv); setModalPDF(true); }} style={{ background: cs.accent + "22", border: "1px solid " + cs.accent + "44", color: cs.accent, padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>👁 Preview</button>
             {/* Edit Material — khusus invoice AC unit sale (Owner only, kecuali CANCELLED) */}
             {inv.invoice_type === "ac_unit_sale" && currentUser?.role === "Owner" && inv.status !== "CANCELLED" && (

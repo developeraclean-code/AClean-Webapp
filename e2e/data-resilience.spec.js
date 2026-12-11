@@ -37,6 +37,7 @@ async function fixture(page, { role = "Owner", orders = [], invoices = [], sugge
         const result=await groupHandler(request.postDataJSON());return fulfill(result.body,result.status || 200);
       }
       if (table === 'get_dashboard_monthly_work_summary' && monthlyError) return fulfill(monthlyError,400);
+      if (table === "save_keep_note") { const args = request.postDataJSON(); return fulfill({ row: { id: args.p_id, body: args.p_body, version: 1 } }); }
       if (url.pathname.includes("/rpc/")) return fulfill(null);
       return fulfill([]);
     }
@@ -282,3 +283,35 @@ for (const scenario of [
     expect(state.errors).toEqual([]); expect(state.external).toEqual([]);
   });
 }
+
+
+test("Owner can navigate Dashboard, Invoice and Keep on a narrow phone", async ({ page }) => {
+  const state = await fixture(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/");
+  await enter(page);
+  await expect(page.getByText(/Selamat pagi,/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "+ Order Baru" })).toBeInViewport();
+  const table = page.getByRole("region", { name: /Tabel pekerjaan harian/ });
+  await expect(table).toBeVisible();
+  expect(await table.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await page.getByRole("button", { name: "☰ Menu", exact: true }).click();
+  const drawer = page.getByRole("button", { name: /Papan Catatan/ });
+  await drawer.scrollIntoViewIfNeeded();
+  await drawer.click();
+  await page.getByRole("button", { name: "📌 Keep" }).click();
+  await expect(page.getByRole("heading", { name: "Catatan, dengan cara Anda." })).toBeVisible();
+  await page.getByRole("button", { name: "＋ Buat catatan", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit catatan" });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Selesai" })).toBeInViewport();
+  await expect(editor.getByText("Tersimpan di server")).toBeVisible();
+  await editor.getByRole("button", { name: "Selesai" }).click();
+  await page.getByRole("button", { name: "☰ Menu", exact: true }).click();
+  const invoice = page.getByRole("button", { name: /Invoice/ }).first();
+  await invoice.scrollIntoViewIfNeeded();
+  await invoice.click();
+  await expect(page.getByText("Invoice", { exact: true }).first()).toBeVisible();
+  expect(state.external).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
