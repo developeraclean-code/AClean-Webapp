@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { initialData } from "../data/sampleData.js";
 import { loadTables, PROJECT_VIEW_KEYS, api, genId, ASC } from "../data/projectApi";
 import { reportError } from "../../lib/reportError.js";
+import { supabase } from "../../supabaseClient.js";
+import { saveProjectTarget } from "../utils/projectTarget.js";
 
 const Ctx = createContext(null);
 export const useProject = () => useContext(Ctx);
@@ -131,6 +133,12 @@ export function ProjectProvider({ currentUser, apiFetch, appSettings = {}, child
   // ── aksi spesifik ─────────────────────────────────────────────────────────
   const updateProject = useCallback((pid, patch) => patchRow("projects", pid, patch), [patchRow]);
 
+  const updateProjectTarget = useCallback(async (project, target) => {
+    const saved = await saveProjectTarget(supabase, { id: project.id, start: project.mulai, previousTarget: project.target, target });
+    update((cur) => { cur.projects = cur.projects.map((row) => row.id === project.id ? { ...row, target: saved } : row); });
+    return saved;
+  }, [update]);
+
   const toggleHold = useCallback((pid) => {
     const p = db.projects.find((x) => x.id === pid);
     if (!p) return;
@@ -227,7 +235,7 @@ export function ProjectProvider({ currentUser, apiFetch, appSettings = {}, child
   const value = {
     db, loading, moduleLoading, syncError, reload,
     update, addRows, patchRow, patchRows,
-    updateProject, toggleHold, setProjectStatus, completeProject, allocateMaterials, upsertHarian,
+    updateProject, updateProjectTarget, toggleHold, setProjectStatus, completeProject, allocateMaterials, upsertHarian,
     runStockMutation,
     deleteRow, uploadPhotos, genId,
     role, can, today,

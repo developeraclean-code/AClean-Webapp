@@ -11,8 +11,9 @@ import { StatusPill } from "../components/Bits.jsx";
 import Modal from "../components/Modal.jsx";
 
 export default function ProjectDetailView() {
-  const { db, can, today, currentUser, activeProject, setActiveProject, setActiveView, toggleHold, updateProject, setProjectStatus, completeProject, patchRows } = useProject();
+  const { db, can, today, currentUser, activeProject, setActiveProject, setActiveView, toggleHold, updateProject, updateProjectTarget, setProjectStatus, completeProject, patchRows } = useProject();
   const { openForm, openContent, close, toast } = useModal();
+  const [editTarget, setEditTarget] = useState(false);
   const [alatMode, setAlatMode] = useState(null); // 'bawa' | 'kembali'
   const [laporanTim, setLaporanTim] = useState([]);
   const [laporanLoading, setLaporanLoading] = useState(false);
@@ -230,6 +231,8 @@ export default function ProjectDetailView() {
         <button style={S.btnSm("ghost")} onClick={() => setAlatMode("kembali")}>↩️ Kembali Alat</button>
       </div>
 
+      {editTarget && <EditProjectTarget project={p} onSave={updateProjectTarget} onClose={() => setEditTarget(false)} toast={toast} />}
+
       {alatMode && (
         <ToolMoveModal
           db={db} pid={p.id} pName={pName} mode={alatMode}
@@ -251,7 +254,7 @@ export default function ProjectDetailView() {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 16 }}>
         <Card><L>Kategori</L><V>{p.kategori}</V><D>{p.lokasi} · Survey/start {p.mulai}</D></Card>
-        <Card><L>Timeline</L><V>{p.mulai || "—"} → {p.target || "Target belum ditentukan"}</V></Card>
+        <Card><L>Timeline</L><V>{p.mulai || "—"} → {p.target || "Target belum ditentukan"}</V>{can.manage && <button style={{ ...S.btnSm("ghost"), marginTop: 10 }} onClick={() => setEditTarget(true)}>✏️ Edit target</button>}</Card>
         {can.finance && <Card><L>Nilai / DP</L><V>{fmtRp(p.nilai)}</V><D>diterima {fmtRp(k.dpTotal)}</D></Card>}
         <Card><L>Tim di Lokasi</L><V>{p.tim?.join(", ")}</V><D>PIC: {p.pic}</D></Card>
       </div>
@@ -460,6 +463,36 @@ function ToolMoveModal({ db, pid, pName, mode, defaultHolder, patchRows, toast, 
       </div>
     </Modal>
   );
+}
+
+export function EditProjectTarget({ project, onSave, onClose, toast }) {
+  const [target, setTarget] = useState(project.target || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await onSave(project, target);
+      toast("Target project tersimpan di server.");
+      onClose();
+    } catch (err) { setError(err.message || "Target belum dapat disimpan. Muat ulang sebelum mencoba lagi."); }
+    finally { setBusy(false); }
+  };
+  return <Modal onClose={busy ? undefined : onClose}>
+    <form onSubmit={submit}>
+      <h3 style={{ color: cs.text, margin: "0 0 10px" }}>Edit target — {project.nama}</h3>
+      <p style={{ ...S.muted, lineHeight: 1.5 }}>Target memengaruhi status keterlambatan dan rentang tanggal Project Berjalan di Planning Order. Job harian tetap perlu ditugaskan.</p>
+      <label htmlFor="project-target-date" style={{ display: "block", color: cs.text, margin: "16px 0 6px" }}>Target selesai</label>
+      <input id="project-target-date" type="date" required min={project.mulai || undefined} value={target} onChange={(event) => setTarget(event.target.value)} disabled={busy} style={{ ...S.select, width: "100%", boxSizing: "border-box", colorScheme: "dark" }} />
+      {error && <p role="alert" style={{ color: cs.red, lineHeight: 1.5 }}>{error}</p>}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
+        <button type="button" style={S.btn("ghost")} onClick={onClose} disabled={busy}>Batal</button>
+        <button type="submit" style={S.btn()} disabled={busy}>{busy ? "Menyimpan…" : "Simpan target"}</button>
+      </div>
+    </form>
+  </Modal>;
 }
 
 const Card = ({ children }) => <div style={S.card}>{children}</div>;
