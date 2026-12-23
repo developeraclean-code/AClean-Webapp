@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSnapshot, validateSnapshot, renderNote, isScheduledWib} from './snapshot.mjs';
+const row = () => ({id:'simulasi',version:1,updated_at:'2026-12-23T02:00:00Z',body:{title:'Contoh',days:{Senin:'Pekerjaan fiktif'},dates:{Senin:'23 Desember'},teams:{Senin:[{name:'Tim contoh',text:'Jadwal',jobStatuses:{a:'done'}}]},section:'trash',unknownFutureField:{nested:[1,2]}}});
+test('arsip mempertahankan seluruh metadata termasuk field baru',()=>{const input=row();const s=createSnapshot([input]);input.body.days.Senin='berubah';const recovered=JSON.parse(JSON.stringify(s));assert.equal(validateSnapshot(recovered),true);assert.equal(recovered.notes[0].body.days.Senin,'Pekerjaan fiktif');assert.deepEqual(recovered.notes[0].body.unknownFutureField,{nested:[1,2]});assert.equal(recovered.notes[0].body.teams.Senin[0].jobStatuses.a,'done');assert.equal(recovered.notes[0].body.section,'trash');});
+test('dokumen terbaca berisi judul, hari, tanggal, tim dan teks',()=>{const text=renderNote(row());for(const t of ['Contoh','Senin — 23 Desember','Pekerjaan fiktif','Tim contoh','Jadwal']) assert(text.includes(t));});
+test('arsip rusak dan ID ganda ditolak',()=>{assert.throws(()=>validateSnapshot({format:'aclean.keep.snapshot.v1',count:1,notes:[]}));assert.throws(()=>createSnapshot([row(),row()]));});
+test('jadwal WIB 06.00 sampai 20.00 inklusif',()=>{assert(isScheduledWib('2026-12-22T23:00:00Z'));assert(isScheduledWib('2026-12-23T13:00:00Z'));assert(!isScheduledWib('2026-12-22T22:00:00Z'));assert(!isScheduledWib('2026-12-23T14:00:00Z'));assert(!isScheduledWib('2026-12-23T01:30:00Z'));});

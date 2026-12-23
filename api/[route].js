@@ -13,12 +13,14 @@ import { sendWa, notifyAbsence, receiveWa, waGroups } from "./_handlers/wa.js";
 import { waWorkspaceSend } from "./_handlers/wa-workspace.js";
 import { uploadFoto, foto, syncFotos } from "./_handlers/foto.js";
 import { araChat, cronReminder } from "./_handlers/misc.js";
+import { keepBackup } from "./_keep-backup.js";
 export const config = { api: { bodyParser: { sizeLimit: "10mb" } } };
 // upload-foto & monitor sengaja TIDAK di sini — memerlukan auth (validateInternalToken)
-const PUBLIC_ROUTES = ["receive-wa", "fonnte-webhook", "whacenter-webhook", "wablas-webhook", "test-connection", "_auth", "foto", "get-llm-config", "get-api-token", "customer-status", "submit-rating", "customer-vouchers", "health", "m-portal", "project-portal"];
+const PUBLIC_ROUTES = ["receive-wa", "fonnte-webhook", "whacenter-webhook", "wablas-webhook", "test-connection", "_auth", "foto", "get-llm-config", "get-api-token", "customer-status", "submit-rating", "customer-vouchers", "health", "m-portal", "project-portal", "keep-backup"];
 
 // ── HANDLER MAP: route → modul di api/_handlers/ (pemecahan router bertahap) ──
 const HANDLERS = {
+  "keep-backup": keepBackup,
   "monitor": monitor,
   "payment-media-health": paymentMediaHealth,
   "payment-media-retry": paymentMediaRetry,
