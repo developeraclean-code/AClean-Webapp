@@ -28,6 +28,7 @@ export class KeepSharedStore {
     const local = new Map(this.notes.map(note => [note.id, note]));
     const remote = rows.map(row => {
       if (this.pending.has(row.id)) return local.get(row.id);
+      if (row.body?.section === 'deleted') return null;
       if (row.version < (this.versions.get(row.id) || 0)) return local.get(row.id);
       this.versions.set(row.id, row.version);
       this.saved.set(row.id, { at: row.updated_at, by: row.updated_by });
@@ -80,6 +81,22 @@ export class KeepSharedStore {
     if (this.pending.has(id)) await this.send(id);
   }
   retry(id) { this.failures.delete(id); this.onChangeState(); return this.send(id); }
+  async deletePermanent(id) {
+    if (this.pending.has(id) || this.running.has(id) || this.failures.has(id)) throw new Error('Selesaikan penyimpanan catatan sebelum menghapus.');
+    const version = this.versions.get(id);
+    if (!version) throw new Error('Versi catatan belum tersedia. Muat ulang.');
+    const { data, error } = await this.client.rpc('delete_keep_note', { p_id: id, p_expected_version: version });
+    if (error || data?.row?.body?.section !== 'deleted') throw new Error('Penghapusan belum dapat dipastikan. Muat ulang untuk memeriksa status.');
+    this.revision++;
+    if (this.pending.has(id) || this.running.has(id)) {
+      this.failures.set(id, { id, message: 'Catatan dihapus saat ada perubahan baru pada perangkat ini.', conflict: true });
+      this.onChangeState();
+      return;
+    }
+    this.notes = this.notes.filter(note => note.id !== id);
+    this.versions.delete(id); this.saved.delete(id);
+    this.onChangeState();
+  }
   async discardDraft(id) {
     // Explicit user choice only; fetch succeeds before discarding any draft.
     const { data, error } = await this.client.from('keep_notes').select('*').eq('id', id).maybeSingle();

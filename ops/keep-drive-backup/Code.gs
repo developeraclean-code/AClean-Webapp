@@ -31,23 +31,48 @@ function archive_(data, archiveFolder) {
   if (file.getBlob().getDataAsString('UTF-8') !== text) throw new Error('Verifikasi arsip gagal');
   return file.getId();
 }
-function writeCard_(row, folder) {
-  const name = 'KEEP-'+row.id;
-  const files = folder.getFilesByName(name);
-  let doc;
-  if (files.hasNext()) {
+function indexCards_(folder) {
+  const result = {};
+  const files = folder.getFiles();
+  while (files.hasNext()) {
     const file = files.next();
-    if (files.hasNext()) throw new Error('Duplikat dokumen untuk satu ID');
-    if (file.getMimeType() !== MimeType.GOOGLE_DOCS) throw new Error('Jenis file kartu tidak sesuai');
-    doc = DocumentApp.openById(file.getId());
+    const match = (file.getDescription() || '').match(/^aclean\.keep\.note:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i)
+      || file.getName().match(/^KEEP-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+    if (!match) continue;
+    const id = match[1].toLowerCase();
+    if (result[id] || file.getMimeType() !== MimeType.GOOGLE_DOCS) throw new Error('Duplikat atau jenis dokumen kartu tidak sesuai');
+    result[id] = file;
+  }
+  return result;
+}
+function writeCard_(row, folder, index) {
+  const id = row.id.toLowerCase();
+  const title = String(row.body.title || '').trim().replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 180) || 'Tanpa judul';
+  const name = title;
+  const existing = index[id];
+  if (row.body.section === 'deleted') {
+    if (existing) {
+      existing.setTrashed(true);
+      if (!existing.isTrashed()) throw new Error('Dokumen belum masuk Sampah Drive');
+    }
+    return;
+  }
+  let doc;
+  if (existing) {
+    doc = DocumentApp.openById(existing.getId());
   } else {
-    doc = DocumentApp.create(name);
+    doc = DocumentApp.create('KEEP-' + id);
     DriveApp.getFileById(doc.getId()).moveTo(folder);
   }
   const text = noteText_(row);
   doc.getBody().setText(text);
   doc.saveAndClose();
   if (DocumentApp.openById(doc.getId()).getBody().getText() !== text) throw new Error('Verifikasi dokumen kartu gagal');
+  const file = existing || DriveApp.getFileById(doc.getId());
+  file.setDescription('aclean.keep.note:' + id);
+  if (file.getDescription() !== 'aclean.keep.note:' + id) throw new Error('Verifikasi identitas dokumen gagal');
+  file.setName(name);
+  if (file.getName() !== name) throw new Error('Verifikasi nama dokumen gagal');
 }
 function fetchSnapshot_() {
   const props = PropertiesService.getScriptProperties();
@@ -63,8 +88,9 @@ function fetchSnapshot_() {
 function executeBackup_(data, docsFolder, archiveFolder) {
   validateBackup_(data);
   const archiveId = archive_(data, archiveFolder); // Preserve full metadata before editing documents.
-  data.notes.forEach(row => writeCard_(row, docsFolder));
-  return {archiveId:archiveId,count:data.count};
+  const index = indexCards_(docsFolder);
+  data.notes.forEach(row => writeCard_(row, docsFolder, index));
+  return {archiveId:archiveId,count:data.notes.filter(row => row.body.section !== 'deleted').length};
 }
 function writeStatus_(status, message, lastSuccess) {
   const folder = DriveApp.getFolderById(KEEP_ROOT);

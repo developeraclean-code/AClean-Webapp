@@ -7,10 +7,15 @@ function server() {
   const requests = [];
   return { rows, requests, failNext() { fail = true; }, client: {
     from() { return { select() { return { order() { return { range: async (start, end) => ({ data: [...rows.values()].slice(start, end + 1), error: null }) }; }, eq(_key, id) { return { maybeSingle: async () => ({ data: rows.get(id) || null, error: null }) }; } }; } }; },
-    async rpc(_name, args) {
+    async rpc(name, args) {
       requests.push(args);
       if (fail) { fail = false; return { error: { message: 'offline' } }; }
       const old = rows.get(args.p_id);
+      if (name === 'delete_keep_note') {
+        if (!old || old.version !== args.p_expected_version || old.body.section !== 'trash') return { error: { code: '40001', message: 'konflik' } };
+        const row = { ...old, body: { section: 'deleted' }, version: old.version + 1 };
+        rows.set(row.id, row); return { data: { row } };
+      }
       if (old?.mutation === args.p_mutation_id) return { data: { row: old } };
       if ((old?.version || 0) !== args.p_expected_version) return { error: { code: '40001', message: 'konflik' } };
       const row = { id: args.p_id, body: args.p_body, version: (old?.version || 0) + 1, mutation: args.p_mutation_id, updated_at: '2026-12-11T03:10:00Z', updated_by: 'Admin' };
@@ -38,5 +43,17 @@ describe('Keep shared storage', () => {
     a.save([{ id: 'one', title: 'baru' }]); await a.retry('one');
     expect(api.requests[1].p_mutation_id).toBe(key); expect(api.rows.get('one').body.title).toBe('baru');
     expect(a.pending.size).toBe(0);
+  });
+  it('menghapus hanya setelah konfirmasi server dan menyaring penanda pada perangkat lain', async () => {
+    const api = server(); const a = new KeepSharedStore(api.client, vi.fn()); const b = new KeepSharedStore(api.client, vi.fn());
+    await a.load(); a.save([{ id: 'one', title: 'Hapus', section: 'trash' }]); await a.flush(); await b.load();
+    await a.deletePermanent('one'); expect(a.notes).toHaveLength(0); await b.load(); expect(b.notes).toHaveLength(0);
+    expect(api.rows.get('one').body).toEqual({ section: 'deleted' });
+  });
+  it('tidak menghapus saat perubahan belum disimpan', async () => {
+    const api = server(); const a = new KeepSharedStore(api.client, vi.fn()); await a.load();
+    a.save([{ id: 'one', title: 'Hapus', section: 'trash' }]);
+    await expect(a.deletePermanent('one')).rejects.toThrow('Selesaikan penyimpanan');
+    expect(a.notes).toHaveLength(1); await a.flush();
   });
 });

@@ -36,5 +36,16 @@ try {
   await assert.rejects(save(id, {title:'finance'}, 9, randomUUID()), /Owner\/Admin/);
   await act(uid(4)); assert.equal((await db.query('SELECT * FROM public.keep_notes')).rows.length, 0);
   await act(null); assert.equal((await db.query('SELECT * FROM public.keep_notes')).rows.length, 0);
-  console.log('PASS: role, save/replay, konflik, akses langsung, dan 5 riwayat');
+  const deletionSql = await readFile(new URL('../migrations/266_keep_delete_tombstone.sql', import.meta.url), 'utf8');
+  await db.exec('RESET ROLE'); await db.exec(deletionSql); await db.exec(deletionSql);
+  const remove = (noteId, version) => db.query('SELECT public.delete_keep_note($1,$2) AS result', [noteId, version]);
+  await act(uid(3)); await assert.rejects(remove(id, 9), /Owner\/Admin/);
+  await act(uid(1)); await assert.rejects(remove(id, 9), /Sampah/);
+  await save(id, {title:'Hapus', section:'trash'}, 9, randomUUID());
+  await assert.rejects(remove(id, 9), /berubah/);
+  assert.equal((await remove(id, 10)).rows[0].result.row.body.section, 'deleted');
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.keep_note_history WHERE note_id=$1', [id])).rows[0].n, 0);
+  await assert.rejects(save(id, {title:'stale'}, 10, randomUUID()), /pengguna lain/);
+  await assert.rejects(save(id, {title:'revived'}, 11, randomUUID()), /telah dihapus/);
+  console.log('PASS: role, save/replay, konflik, hapus dari sampah, dan anti-resurrect');
 } finally { await db.close(); }
