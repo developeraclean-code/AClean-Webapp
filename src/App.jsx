@@ -5066,7 +5066,6 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
             setWaPanel(false);
             setActiveMenu("schedule");
           }}
-          onCaptureScheduleNote={note => { setIncomingScheduleNote(note); setWaPanel(false); setActiveMenu("schedule-notes"); showNotif("Permintaan WhatsApp ditambahkan ke Catatan Jadwal."); }}
           waProvider={waProvider} isMobile={isMobile} currentUser={currentUser}
           supabase={supabase} showNotif={showNotif} sendWA={sendWA}
           addAgentLog={addAgentLog}

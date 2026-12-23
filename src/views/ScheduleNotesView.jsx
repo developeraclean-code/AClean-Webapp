@@ -45,7 +45,7 @@ function cardDraftEntries(group, date, day, presets) {
   }));
 }
 
-function WeeklyScheduleNotesView({ currentUser, TODAY, ordersData = [], teknisiData = [], incomingNote, onIncomingConsumed, onConfirmTeam, onWithdrawTeam, onWithdrawJob, approvalMode = false, onOpenPlanning, showNotif, supabase }) {
+export function WeeklyScheduleNotesView({ currentUser, TODAY, ordersData = [], teknisiData = [], incomingNote, onIncomingConsumed, onConfirmTeam, onWithdrawTeam, onWithdrawJob, approvalMode = false, onOpenPlanning, showNotif, supabase }) {
   const key = localKey(currentUser);
   const syncPrefsKey = `${SYNC_PREFS_PREFIX}${currentUser?.id || currentUser?.email || "local"}`;
   const [book, setBook] = useState(() => readBook(key));
@@ -586,14 +586,5 @@ function WeeklyScheduleNotesView({ currentUser, TODAY, ordersData = [], teknisiD
 }
 
 export default function ScheduleNotesView(props) {
-  const [tab, setTab] = useState("schedule");
-  useEffect(() => { if (props.incomingNote) setTab("schedule"); }, [props.incomingNote]);
-  return <div className="notes-tabs-wrap">
-    <nav className="notes-tabs" aria-label="Bagian Papan Catatan">
-      <button type="button" aria-current={tab === "schedule" ? "page" : undefined} onClick={() => setTab("schedule")}>🗓️ Jadwal Mingguan</button>
-      <button type="button" aria-current={tab === "keep" ? "page" : undefined} onClick={() => setTab("keep")}>📌 Keep</button>
-    </nav>
-    <div hidden={tab !== "schedule"}><WeeklyScheduleNotesView {...props} /></div>
-    <div hidden={tab !== "keep"}><KeepNotesView currentUser={props.currentUser} supabase={props.supabase} /></div>
-  </div>;
+  return <KeepNotesView currentUser={props.currentUser} supabase={props.supabase} />;
 }
