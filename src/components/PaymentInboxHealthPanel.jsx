@@ -97,7 +97,7 @@ export function PaymentInboxHealthView({ health, error, busy, onRefresh, onOpenP
           { label: "Antrean retry", value: health.waiting, color: health.waiting > 0 ? cs.yellow : cs.green, detail: health.waiting === 0 ? "Tidak ada media menunggu retry." : `${count(health.overdue)} media menunggu >30 menit.` },
           { label: "Belum aman di R2", value: health.unsecured, color: health.unsecured > 0 ? cs.red : cs.green, detail: "Hanya antrean aktif; kegagalan lama dihitung terpisah." },
           { label: "Pending tersimpan", value: health.review, color: cs.accent, detail: "Termasuk arsip/media lama tersaring. Tombol Tinjau bukti mengikuti daftar pembayaran aktif." },
-          { label: "Gagal otomatis", value: health.failed, color: health.failed > 0 ? cs.yellow : cs.green, detail: `${count(health.recent_failed)} kegagalan baru dalam 24 jam; sisanya riwayat lebih lama.` },
+          { label: "Gagal otomatis", value: health.failed, color: health.failed > 0 ? cs.yellow : cs.green, detail: `${count(health.recent_failed)} kegagalan baru dalam 24 jam; sisanya riwayat lebih lama. Jumlah mencakup semua jenis media.` },
         ].map(item => <div key={item.label} style={{ border: `1px solid ${cs.border}`, borderRadius: 8, padding: "9px 11px", minWidth: 0 }}>
           <div style={{ color: cs.muted }}>{item.label}</div>
           <strong style={{ display: "block", color: item.color, fontSize: 22 }}>{count(item.value)}</strong>
@@ -106,7 +106,7 @@ export function PaymentInboxHealthView({ health, error, busy, onRefresh, onOpenP
       </div>
       <div style={{ color: cs.muted, marginTop: 8, fontSize: 11 }}>Percobaan worker terakhir: {wibTime(health.last_run?.started_at)} · Run sukses terakhir: {wibTime(health.last_worker_at)} · Data status: {wibTime(health.generated_at)}. Perbarui status hanya membaca data, bukan menjalankan retry atau AI.</div>
       <div style={{ marginTop: 8, padding: 10, border: `1px solid ${cs.border}`, borderRadius: 8 }} aria-label="Status penerimaan webhook">
-        <strong style={{ color: cs.text }}>Penerimaan dari Fonnte</strong>
+        <strong style={{ color: cs.text }}>Penerimaan WhatsApp</strong>
         {health.ingress?.available ? <>
           <div style={{ color: cs.muted }}>Webhook terakhir diterima: {wibTime(health.ingress.last_received_at)} · {count(health.ingress.recent_received)} pesan/event dalam 24 jam.</div>
           {health.ingress.review_count > 0 && <details style={{ color: cs.yellow, marginTop: 5 }}>
@@ -117,7 +117,7 @@ export function PaymentInboxHealthView({ health, error, busy, onRefresh, onOpenP
             <div style={{ color: cs.muted }}>Maksimal 20 rincian. Periksa arsip WA dan lampirkan file asli jika diperlukan; ini tidak menandai pembayaran lunas.</div>
           </details>}
         </> : <div style={{ color: cs.yellow }}>{health.ingress?.error || "Status penerimaan webhook belum tersedia."}</div>}
-        <div style={{ color: cs.muted, marginTop: 5 }}>Antrean retry kosong bukan jaminan semua pesan WA sudah diterima. Media yang tidak dikirim Fonnte ke server belum dapat diproses atau disimpan di R2.</div>
+        <div style={{ color: cs.muted, marginTop: 5 }}>Antrean retry kosong bukan jaminan semua pesan WA sudah diterima. Media yang tidak dikirim provider ke server belum dapat diproses atau disimpan di R2.</div>
       </div>
     </>}
     {incidents.length > 0 && <>
@@ -140,7 +140,7 @@ export function PaymentInboxHealthView({ health, error, busy, onRefresh, onOpenP
             <div style={{ color: cs.text, marginTop: 6 }}>Tindak lanjut: {state.action}</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 6 }}>
               {job.r2_url && <a href={job.r2_url} target="_blank" rel="noreferrer" style={{ color: cs.accent }}>Buka media tersimpan ↗</a>}
-              {state.group === "failed" && /\[WA_MEDIA_(?:HTTP_429|HTTP_5\d\d|TIMEOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNREFUSED|ENETUNREACH|FETCH_FAILED)\]/.test(job.last_error || "")
+              {state.group === "failed" && /\[WA_MEDIA_(?:HTTP_429|HTTP_5\d\d|TIMEOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNREFUSED|ENETUNREACH|FETCH_FAILED|REDIRECT_HOST_REJECTED)\]/.test(job.last_error || "")
                 && <button disabled={!!retryingId} onClick={() => onRetry?.(job.id)} style={{ ...buttonStyle, color: cs.accent, opacity: retryingId ? 0.6 : 1 }}>
                   {retryingId === job.id ? "Mengantrekan…" : "Coba unduh ulang"}</button>}
               {job.has_suggestion && <button onClick={onOpenPending} style={{ ...buttonStyle, color: cs.accent }}>Ke daftar tinjauan</button>}

@@ -194,5 +194,15 @@ try {
   for(const role of ['anon','authenticated'])assert.equal((await one('SELECT has_function_privilege($1,$2,$3) ok',[role,'requeue_failed_payment_media_batch_243()','EXECUTE'])).ok,false);
   assert.equal((await one('SELECT has_function_privilege($1,$2,$3) ok',['service_role','requeue_failed_payment_media_batch_243()','EXECUTE'])).ok,true);
  });
+ await check('265 retries a blocked redirect with the same lease and batch limits', async()=>{
+  await db.exec('DELETE FROM wa_payment_media_jobs');
+  await db.exec(readFileSync(new URL('../migrations/265_wa_media_redirect_recovery.sql',import.meta.url),'utf8'));
+  await insert(960,{status:'FAILED_PERMANENT',stored:false});
+  await db.query("UPDATE wa_payment_media_jobs SET provider='whacenter',last_error='[WA_MEDIA_REDIRECT_HOST_REJECTED]' WHERE id=$1",[id(960)]);
+  const batch=(await one('SELECT requeue_failed_payment_media_batch_243() result')).result;
+  assert.equal(batch.queued,1);
+  const claimed=await claim(9601);
+  assert.equal(claimed.id,id(960));assert.equal(claimed.retry_exhausted,false);
+ });
  console.log(JSON.stringify({passed,syntheticMediaTested:200,productionWrites:0,aiCalls:0,whatsAppSends:0}));
 }finally{await db.close();}

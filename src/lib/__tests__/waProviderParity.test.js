@@ -148,9 +148,14 @@ it("follows the observed WhaCenter 302 to explicitly allowed Contabo storage wit
   expect(fetchImpl.mock.calls[1][1].headers).toBeUndefined();
   expect(fetchImpl.mock.calls[1][1].dispatcher).toBeUndefined();
 });
-it.each(['https://sin1.contabostorage.com/file.jpg','http://app.whacenter.com/file.jpg','https://user:pass@app.whacenter.com/file.jpg','https://app.whacenter.com.evil.com/file.jpg'])("blocks unapproved redirect before any second request: %s",async location=>{
+it.each([
+  ['https://sin1.contabostorage.com/file.jpg', 'REDIRECT_HOST_REJECTED'],
+  ['http://app.whacenter.com/file.jpg', 'REDIRECT_REJECTED'],
+  ['https://user:pass@app.whacenter.com/file.jpg', 'REDIRECT_REJECTED'],
+  ['https://app.whacenter.com.evil.com/file.jpg', 'REDIRECT_HOST_REJECTED'],
+])("blocks unapproved redirect before any second request: %s",async (location, code)=>{
   const fetchImpl=vi.fn(async()=>new Response(null,{status:302,headers:{location}}));
-  await expect(downloadIngressMedia('https://app.whacenter.com/media/test.jpg',{provider:'whacenter',env:{},fetchImpl})).rejects.toThrow('WA_MEDIA_REDIRECT_HOST_REJECTED');
+  await expect(downloadIngressMedia('https://app.whacenter.com/media/test.jpg',{provider:'whacenter',env:{},fetchImpl})).rejects.toThrow('WA_MEDIA_'+code);
   expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
 it("bounds relative WhaCenter redirects and keeps the complete transfer on one deadline",async()=>{

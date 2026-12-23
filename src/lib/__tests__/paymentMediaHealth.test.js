@@ -132,3 +132,11 @@ describe("worker outcomes do not confuse an empty queue with a failed payment", 
     expect(paymentWorkerResult({ failed: 5, review: 76, incidents: Array(11), last_run: { status: "SUCCESS", checked: 0, retried: 0 } }).label).toContain("antrean retry kosong");
   });
 });
+
+it("warns the existing watchdog about a recent blocked download while the worker is healthy", () => {
+  const date = "2026-12-22T15:00:00Z";
+  const job = { status: "FAILED_RETRYABLE", last_error: "[WA_MEDIA_REDIRECT_HOST_REJECTED]", created_at: date };
+  const health = { last_worker_at: date, incidents: [job] };
+  expect(paymentWorkerState(health, Date.parse(date)).label).toContain("host media baru");
+  expect(paymentWorkerState({ ...health, incidents: [{ ...job, r2_url: "stored" }] }, Date.parse(date)).level).toBe("ok");
+});

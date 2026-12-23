@@ -69,7 +69,7 @@ export default function WaOperationsPanel({ phone, conv, customer, needsLocation
         if (!healthResponse.ok) throw new Error("Status antrean bukti belum tersedia");
         const health = await healthResponse.json();
         const failed = (health.incidents || []).filter(job => job.phone === phone && job.status === "FAILED_PERMANENT"
-          && /\[WA_MEDIA_(?:HTTP_429|HTTP_5\d\d|TIMEOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNREFUSED|ENETUNREACH|FETCH_FAILED)\]/.test(job.last_error || "")).slice(0, 5);
+          && /\[WA_MEDIA_(?:HTTP_429|HTTP_5\d\d|TIMEOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNREFUSED|ENETUNREACH|FETCH_FAILED|REDIRECT_HOST_REJECTED)\]/.test(job.last_error || "")).slice(0, 5);
         let queued = 0;
         for (const job of failed) {
           const response = await fetch("/api/payment-media-retry", { method: "POST",

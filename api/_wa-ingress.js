@@ -213,7 +213,13 @@ export async function downloadIngressMedia(url, { fetchImpl = fetch, maxBytes = 
     try { next = new URL(location, target).toString(); }
     catch { throw mediaDownloadError("REDIRECT_REJECTED", "Tujuan redirect media tidak valid"); }
     target = provider === "whacenter" ? safeWhacenterMediaUrl(next, { env }) : safeWablasMediaUrl(next, { env });
-    if (!target) throw mediaDownloadError("REDIRECT_HOST_REJECTED", `Host redirect media belum diizinkan; periksa ${provider === "whacenter" ? "WHACENTER_MEDIA_HOSTS" : "WABLAS_MEDIA_HOSTS"}`);
+    if (!target) {
+      const destination = new URL(next);
+      const hostname = destination.protocol === "https:" && !destination.username && !destination.password
+        && !destination.port && SAFE_MEDIA_HOST.test(destination.hostname) ? destination.hostname : null;
+      if (!hostname) throw mediaDownloadError("REDIRECT_REJECTED", "Tujuan redirect media tidak valid");
+      throw mediaDownloadError("REDIRECT_HOST_REJECTED", `Host redirect ${hostname} belum diizinkan; verifikasi dan periksa ${provider === "whacenter" ? "WHACENTER_MEDIA_HOSTS" : "WABLAS_MEDIA_HOSTS"}`);
+    }
   }
   if (!response.ok) {
     const retryAfter = response.status === 429 ? response.headers.get("retry-after") : null;

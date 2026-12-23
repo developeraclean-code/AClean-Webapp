@@ -252,3 +252,14 @@ Validasi: unit/API `paymentMediaHealth.test.js`, smoke desktop/mobile
 `scripts/smoke-payment-health.mjs` dan integrasi Invoice
 `scripts/smoke-payment-inbox.mjs`. Semua simulasi memblokir akses produksi,
 panggilan AI dan perubahan pembayaran.
+
+### Pemulihan saat host penyimpanan WhatsApp berubah
+
+Unduhan memeriksa izin untuk setiap tujuan redirect. Jika provider mengarahkan
+ke host HTTPS baru, Rincian media mencatat hostname dan nama variabel runtime.
+Verifikasi hostname tujuan provider sebelum menambahkannya ke konfigurasi
+Production dan periksa nilai aktif sesudah redeploy. Worker mencoba kembali
+dengan jeda dan batas percobaan. Migrasi 265 memasukkan penolakan host dalam
+pemulihan terbatas per job dan batch. Sumber yang tetap mengembalikan 404
+memerlukan file asli. Jalur normal menyimpan byte di wa-staging sebelum Vision
+dan memindahkan bukti teridentifikasi ke wa-inbox untuk tinjauan pembayaran.

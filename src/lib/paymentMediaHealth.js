@@ -38,6 +38,11 @@ export function paymentWorkerState(health, now = Date.now()) {
   if (!Number.isFinite(lastWorker) || lastWorker > now + 5 * 60_000 || now - lastWorker > 45 * 60_000) {
     return { level: "error", label: "Pemicu retry belum berjalan dalam 45 menit terakhir" };
   }
+  const blocked = health.incidents?.find(job => !job.r2_url &&
+    ["FAILED_RETRYABLE", "FAILED_PERMANENT"].includes(job.status) &&
+    job.last_error?.includes("[WA_MEDIA_REDIRECT_HOST_REJECTED]") &&
+    Date.parse(job.created_at) >= now - 86400000);
+  if (blocked) return { level: "warning", label: "Unduhan terhenti di host media baru. Periksa host di Rincian media sebelum tautan kedaluwarsa." };
   if (["FAILED", "TIMEOUT"].includes(health?.last_run?.status)) return { level: "warning", label: "Pemicu retry berjalan; pemrosesan media bermasalah" };
   if (Number(health.overdue) > 0) return { level: "warning", label: "Ada media menunggu lebih dari 30 menit" };
   return { level: "ok", label: "Pemicu retry aktif · pemeriksaan berkala 24 jam" };
@@ -67,6 +72,7 @@ export function paymentWorkerResult(health, now = Date.now()) {
   if (run.suggestion > 0) return { level: "ok", label: "Bukti tersedia untuk ditinjau", detail: "Kandidat bukti sudah tersedia. Ini bukan konfirmasi pembayaran lunas." };
   if (run.ignored > 0) return { level: "ok", label: "Media selesai diklasifikasi", detail: "Media tidak memerlukan retry bukti bayar; bukan konfirmasi pembayaran." };
   if (run.alreadySettled) return { level: "ok", label: "Media terkait invoice yang sudah diselesaikan", detail: "Tidak membuat konfirmasi pembayaran baru. Periksa riwayat invoice untuk detailnya." };
+  if (run.checked === 0 && run.retried === 0 && health.failed > 0) return { level: "warning", label: "Pemeriksaan selesai · antrean retry kosong", detail: `${health.failed} media masih tercatat gagal. Periksa Rincian media untuk pemulihan.` };
   if (run.checked === 0 && run.retried === 0) return { level: "ok", label: "Berhasil · antrean retry kosong", detail: "Tidak ada media yang perlu dicoba ulang pada pemeriksaan ini." };
   return { level: "ok", label: "Pemeriksaan berhasil", detail: run.checked > 0 ? `${run.checked} media diperiksa pada proses ini. Periksa rincian untuk tindak lanjut.` : "Rincian jumlah media pada proses ini tidak tersedia." };
 }
