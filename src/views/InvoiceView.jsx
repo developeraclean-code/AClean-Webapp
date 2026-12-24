@@ -40,6 +40,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
   const [visibleLimit, setVisibleLimit] = useState(60);
   const [selSugg, setSelSugg] = useState(null);
   const [reviewAcknowledged, setReviewAcknowledged] = useState(false);
+  const [reviewReason, setReviewReason] = useState("");
   const [acceptWithholding, setAcceptWithholding] = useState(false);
   const [withholdingNote, setWithholdingNote] = useState("");
   const [transferDate, setTransferDate] = useState(localDateWIB);
@@ -187,7 +188,8 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
   const useWaAllocation = tab === "wa" && !alreadyPaid && (partialProofMode ||
     (hasEarlierWaProof && Number(selSugg?.amount) === remainingBalance));
   const allocationAllowed = !!selSugg && selSugg.status === "PENDING"
-    && (selSugg.validation_status ?? "PENDING") === "PENDING" && samePhone(selSugg.phone, inv.phone)
+    && (selSugg.validation_status ?? "PENDING") === "PENDING"
+    && (samePhone(selSugg.phone, inv.phone) || (!!selSugg.phone && !!inv.phone && reviewReason.trim().length >= 10))
     && Number.isSafeInteger(Number(selSugg.amount)) && Number(selSugg.amount) > 0
     && Number(selSugg.amount) <= remainingBalance && !Number(inv.withheld_amount || 0);
   const withholdingReview = paymentWithholdingReview(inv, selSugg);
@@ -214,7 +216,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
           let result;
           try {
             result = await confirmInvoiceWaAllocation({ supabase, invoice: inv, suggestion: selSugg,
-              requestId: confirmationRef.current.id, partial: partialProofMode });
+              requestId: confirmationRef.current.id, partial: partialProofMode, reviewReason });
           } catch (error) {
             setAllocationUncertain(true);
             throw error;
@@ -355,7 +357,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
                     <div key={s.id} onClick={() => {
                       if (confirmationRef.current.busy || allocationUncertain) return;
                       setPartialProofMode(false);
-                      confirmationRef.current.id = null; setSelSugg(sel ? null : s); setReviewAcknowledged(false); setAcceptWithholding(false); setWithholdingNote("");
+                      confirmationRef.current.id = null; setSelSugg(sel ? null : s); setReviewAcknowledged(false); setReviewReason(""); setAcceptWithholding(false); setWithholdingNote("");
                       const parsed = s.transfer_date ? new Date(s.transfer_date) : null;
                       setTransferDate(parsed && Number.isFinite(parsed.getTime()) ? new Date(parsed.getTime() + 7 * 3600000).toISOString().slice(0, 10) : localDateWIB());
                     }}
@@ -396,7 +398,10 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
                 <span style={{ display: "block", color: cs.muted, marginTop: 4 }}>Sisa setelah DP: {fmt(remainingBalance - Number(selSugg.amount))}. Bukti berikutnya dapat dilampirkan saat pelunasan; invoice tetap belum lunas.</span>
               </label>
             )}
-            {useWaAllocation && !allocationAllowed && <div role="alert" style={{ color: cs.yellow, fontSize: 11, marginTop: 8 }}>Alokasi bukti WA memerlukan saran aktif, nominal terbaca, dan nomor pengirim yang sama dengan invoice. Periksa bukti atau alokasikan melalui WA Workspace.</div>}
+            {useWaAllocation && selSugg && !samePhone(selSugg.phone, inv.phone) && <label style={{ display: "block", color: cs.yellow, fontSize: 11, marginTop: 8 }}>Jelaskan hubungan pengirim dan customer (minimal 10 karakter)
+              <textarea value={reviewReason} disabled={busy || allocationUncertain} onChange={e => setReviewReason(e.target.value)} style={{ display: "block", width: "100%", marginTop: 4 }} />
+            </label>}
+            {useWaAllocation && !allocationAllowed && <div role="alert" style={{ color: cs.yellow, fontSize: 11, marginTop: 8 }}>Periksa status bukti, nominal, saldo, nomor, dan keterangan pengirim.</div>}
             {hasEarlierWaProof && selSugg && Number(selSugg.amount) === remainingBalance && <div style={{ color: cs.accent, fontSize: 11, marginTop: 8 }}>Bukti sebelumnya tetap tersimpan di Riwayat Bayar. Bukti ini akan melunasi sisa {fmt(remainingBalance)}.</div>}
             {hasEarlierWaProof && selSugg && !useWaAllocation && <div role="alert" style={{ color: cs.yellow, fontSize: 11, marginTop: 8 }}>Bukti ini berbeda dari sisa tagihan. Pilih DP / cicilan jika nominalnya lebih kecil, atau periksa alokasi pembayaran sebelum melunasi.</div>}
             {allocationUncertain && <div role="alert" style={{ color: cs.yellow, fontSize: 11, marginTop: 8 }}>Hasil pencatatan belum pasti. Tutup modal dan periksa Riwayat Bayar sebelum mencoba lagi.</div>}
@@ -430,7 +435,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
         )}
 
         {chosenUrl && <label style={{ display: "block", marginTop: 12, color: cs.yellow, fontSize: 11 }}>
-          <input type="checkbox" checked={reviewAcknowledged} disabled={busy} onChange={e => setReviewAcknowledged(e.target.checked)} /> Saya sudah membuka bukti dan memeriksa pengirim, nominal, dan invoice {inv.id} sebelum {alreadyPaid ? "melampirkan" : partialProofMode ? "mencatat DP / cicilan" : "menandai lunas"}.
+          <input type="checkbox" checked={reviewAcknowledged} disabled={busy} onChange={e => setReviewAcknowledged(e.target.checked)} /> Saya sudah membuka bukti dan memeriksa pengirim, nominal, dan invoice {inv.id}{useWaAllocation && selSugg && !samePhone(selSugg.phone, inv.phone) ? `, serta memastikan pengirim membayar untuk ${inv.customer}` : ""} sebelum {alreadyPaid ? "melampirkan" : partialProofMode ? "mencatat DP / cicilan" : "menandai lunas"}.
         </label>}
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
           <button disabled={busy} onClick={closeModal} style={{ flex: 1, background: cs.card, border: "1px solid " + cs.border, color: cs.muted, padding: "11px", borderRadius: 10, cursor: "pointer", fontWeight: 600 }}>Batal</button>

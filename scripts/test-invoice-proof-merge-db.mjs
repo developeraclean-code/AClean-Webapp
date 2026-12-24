@@ -33,7 +33,7 @@ try {
     CREATE TABLE user_profiles(id uuid,name text);
     CREATE TABLE customers(phone text,last_service date);
     CREATE TABLE invoices(id text PRIMARY KEY,customer text,phone text,service text,job_id text,units int,labor bigint,material bigint,discount bigint,total bigint,status text,due date,teknisi text,materials_detail text,sent boolean,
-      paid_amount numeric,remaining_amount numeric,paid_at timestamptz,paid_method text,paid_notes text,payment_proof_url text,last_changed_by text,
+      paid_amount numeric,remaining_amount numeric,withheld_amount numeric DEFAULT 0,paid_at timestamptz,paid_method text,paid_notes text,payment_proof_url text,last_changed_by text,
       pdf_url text,pdf_generated_at timestamptz,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),pph23 boolean DEFAULT false,trade_in_amount numeric DEFAULT 0,unit_ac_amount bigint DEFAULT 0,quotation_id text,invoice_type text);
     CREATE TABLE orders(id text PRIMARY KEY,invoice_id text,status text,last_changed_by text);
     CREATE TABLE invoice_payments(id uuid PRIMARY KEY,invoice_id text REFERENCES invoices(id),amount numeric CHECK(amount>0),method text,notes text,paid_at date,recorded_by text,recorded_by_name text);
@@ -63,6 +63,7 @@ try {
     assert.equal((await one("SELECT payment_proof_url FROM invoices WHERE id='LEG-C'")).payment_proof_url,null);
     assert.equal((await one('SELECT status FROM payment_suggestions WHERE id=$1',[proofId(50)])).status,'CONFIRMED');
   });
+  await db.exec(readFileSync(new URL('../migrations/267_reviewed_wa_partial_payment.sql', import.meta.url), 'utf8'));
   await check('migration is idempotent and null/anonymous/technician roles fail closed', async () => {
     await db.exec(migration);
     for (const role of ['', 'Teknisi', 'Helper']) {
@@ -226,6 +227,23 @@ try {
     assert.equal((await one("SELECT count(*)::int n FROM orders WHERE invoice_id LIKE 'INV-20261015-SIM%'")).n,200);
     assert.equal((await one("SELECT count(*)::int n FROM payment_suggestions WHERE invoice_id LIKE 'INV-20261015-SIM%' AND status='PENDING'")).n,100);
     assert.deepEqual(await money(),cash);
+  });
+  await check('reviewed different sender records one partial payment with audit and rejects replay changes', async () => {
+    await seed('REVIEW-DP', 1000); await proof(90, null, 400, 'review-dp.jpg');
+    await db.query('UPDATE payment_suggestions SET phone=$1 WHERE id=$2', ['628999999999', proofId(90)]);
+    const args = [requestId(90), proofId(90), JSON.stringify([{invoice_id:'REVIEW-DP',amount:400}]), 400, 'transfer', 'DP', 'Finance pelanggan membayar', '628999999999', '6281213125126'];
+    await assert.rejects(() => rpc('apply_wa_payment', args.slice(0, 6)), /Nomor/);
+    await assert.rejects(() => rpc('apply_wa_payment_reviewed', [...args.slice(0, 6), 'pendek', ...args.slice(7)]), /tidak valid/);
+    await db.exec("SET test.role='Teknisi'");
+    await assert.rejects(() => rpc('apply_wa_payment_reviewed', args), /Akses/);
+    await db.exec("SET test.role='Owner'");
+    const result = await rpc('apply_wa_payment_reviewed', args);
+    assert.equal(result[0].status, 'PARTIAL_PAID'); assert.equal(Number(result[0].remaining_amount), 600);
+    await rpc('apply_wa_payment_reviewed', args);
+    await assert.rejects(() => rpc('apply_wa_payment_reviewed', [...args.slice(0, 6), 'Alasan lain yang berbeda', ...args.slice(7)]), /ID pembayaran/);
+    const saved = await one("SELECT count(*)::int n, min(notes) notes FROM invoice_payments WHERE invoice_id='REVIEW-DP'");
+    assert.equal(saved.n, 1); assert.match(saved.notes, /628999999999.*6281213125126.*Finance pelanggan/);
+    assert.equal((await one('SELECT status FROM payment_suggestions WHERE id=$1', [proofId(90)])).status, 'CONFIRMED');
   });
   console.log(`PASS ${tests} PostgreSQL contract groups, including 200-job simulation`);
 } catch (error) { console.error('FAIL', error.message, error.where || ''); process.exitCode=1; }

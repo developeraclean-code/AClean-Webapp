@@ -18,6 +18,13 @@ describe('alokasi dua bukti WA pada satu invoice', () => {
     expect(() => invoiceWaAllocationRequest({ invoice, suggestion: proof, requestId, partial: false })).toThrow();
   });
 
+  it('memerlukan alasan saat nomor pengirim berbeda', () => {
+    const other = { ...proof, phone: '6281111111111' };
+    expect(() => invoiceWaAllocationRequest({ invoice, suggestion: other, requestId, partial: true, reviewReason: 'singkat' })).toThrow();
+    expect(invoiceWaAllocationRequest({ invoice, suggestion: other, requestId, partial: true, reviewReason: 'Finance pelanggan membayar' }))
+      .toMatchObject({ p_review_reason: 'Finance pelanggan membayar', p_expected_sender: other.phone, p_expected_customer: invoice.phone });
+  });
+
   it.each([
     { suggestion: { ...proof, phone: '6281111111111' } },
     { suggestion: { ...proof, status: 'CONFIRMED' } },

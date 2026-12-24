@@ -178,7 +178,7 @@ yang tepat sebesar sisa tagihan dicatat sebagai transaksi kedua; invoice menjadi
 Contoh sintetis Rp850.000 = Rp450.000 + Rp400.000 diuji dengan PGlite, termasuk
 pengulangan ID yang tidak menambah kas. Riwayat Bayar menampilkan kedua bukti
 terverifikasi; `invoices.payment_proof_url` tetap menunjuk bukti terakhir.
-Nomor pengirim harus cocok, nominal AI harus terbaca, dan bukti masih PENDING.
+Nominal AI harus terbaca dan bukti masih PENDING. Untuk nomor pengirim berbeda, Owner/Admin wajib meninjau bukti, mengonfirmasi invoice, dan mengisi alasan minimal 10 karakter. RPC khusus mencatat alasan, nomor dan pelaku pada transaksi yang sama. Nomor customer tidak diubah. Perubahan ini membutuhkan migrasi 267 sebelum frontend dirilis. Verifikasi kesesuaian skema dan fungsi target sebelum menerapkannya; pengujian lokal menggunakan data sintetis.
 Sumber URL/upload belum memakai alur alokasi WA ini. Perubahan belum diterapkan
 ke production dan tidak mencatat transaksi pelanggan nyata.
 Tanggal `invoice_payments.paid_at` pada RPC alokasi mengikuti tanggal verifikasi;

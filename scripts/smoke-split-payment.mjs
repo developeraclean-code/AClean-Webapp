@@ -1,6 +1,7 @@
 // Local browser -> real isolated PGlite RPC. No customer data or production requests.
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createPaymentWithholdingDb } from './lib/payment-withholding-db.mjs';
 
 const origin = process.env.PAYMENT_PREVIEW_ORIGIN || 'http://127.0.0.1:4194';
@@ -9,12 +10,13 @@ try {
   for (const width of [1440, 390]) {
     const db = await createPaymentWithholdingDb();
     try {
+      await db.exec(readFileSync(new URL('../migrations/267_reviewed_wa_partial_payment.sql', import.meta.url), 'utf8'));
       await db.exec(`CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-4000-8000-000000000001'::uuid $$;
         INSERT INTO invoices(id,job_id,customer,phone,service,total,labor,material,status,paid_amount,remaining_amount,materials_detail)
         VALUES('SPLIT-1','JOB-1','Customer Simulasi','6282122365673','Cleaning',850000,850000,0,'UNPAID',0,850000,'[]');
         INSERT INTO orders(id,invoice_id,status) VALUES('JOB-1','SPLIT-1','INVOICE_APPROVED');
         INSERT INTO payment_suggestions(id,phone,sender_name,amount,image_url,invoice_id,status,validation_status)
-        VALUES('30000000-0000-4000-8000-000000000001','6282122365673','Pengirim Simulasi',450000,'proof-dp','SPLIT-1','PENDING','PENDING'),
+        VALUES('30000000-0000-4000-8000-000000000001','628999999999','Pengirim Simulasi',450000,'proof-dp','SPLIT-1','PENDING','PENDING'),
               ('30000000-0000-4000-8000-000000000002','6282122365673','Pengirim Simulasi',400000,'proof-final','SPLIT-1','PENDING','PENDING');`);
       const errors = [], external = [];
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -29,10 +31,12 @@ try {
         try {
           let data;
           if (body.name) {
-            assert.equal(body.name, 'apply_wa_payment');
+            assert.ok(['apply_wa_payment', 'apply_wa_payment_reviewed'].includes(body.name));
             const a = body.args;
-            data = (await db.query('SELECT apply_wa_payment($1,$2,$3,$4,$5,$6) result',
-              [a.p_id,a.p_suggestion_id,JSON.stringify(a.p_allocations),a.p_amount,a.p_method,a.p_note])).rows[0].result;
+            const args = [a.p_id,a.p_suggestion_id,JSON.stringify(a.p_allocations),a.p_amount,a.p_method,a.p_note];
+            if (body.name === 'apply_wa_payment_reviewed') args.push(a.p_review_reason,a.p_expected_sender,a.p_expected_customer);
+            const placeholders = args.map((_, i) => `$${i + 1}`).join(',');
+            data = (await db.query(`SELECT ${body.name}(${placeholders}) result`, args)).rows[0].result;
           } else {
             assert.ok(['invoices','payment_suggestions','wa_payment_receipts'].includes(body.table));
             data = (await db.query(`SELECT * FROM ${body.table}`)).rows
@@ -44,6 +48,8 @@ try {
       await page.goto(origin + '/preview/split-payment/index.html');
       await page.getByLabel(/Catat bukti ini sebagai DP/).check();
       await page.getByLabel(/Saya sudah membuka bukti/).check();
+      assert.equal(await page.getByRole('button', { name: /Catat Bukti DP/ }).isDisabled(), true);
+      await page.getByLabel(/Jelaskan hubungan pengirim/).fill('Finance pelanggan membayar');
       await page.getByRole('button', { name: /Catat Bukti DP/ }).click();
       await page.getByRole('status').filter({ hasText: /Invoice belum lunas/ }).waitFor();
       assert.equal((await db.query("SELECT status FROM invoices WHERE id='SPLIT-1'")).rows[0].status, 'PARTIAL_PAID');
