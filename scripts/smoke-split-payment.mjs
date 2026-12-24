@@ -49,7 +49,7 @@ try {
       await page.getByLabel(/Catat bukti ini sebagai DP/).check();
       await page.getByLabel(/Saya sudah membuka bukti/).check();
       assert.equal(await page.getByRole('button', { name: /Catat Bukti DP/ }).isDisabled(), true);
-      await page.getByLabel(/Jelaskan hubungan pengirim/).fill('Finance pelanggan membayar');
+      await page.getByLabel(/Jelaskan hasil pemeriksaan bukti/).fill('Finance pelanggan membayar');
       await page.getByRole('button', { name: /Catat Bukti DP/ }).click();
       await page.getByRole('status').filter({ hasText: /Invoice belum lunas/ }).waitFor();
       assert.equal((await db.query("SELECT status FROM invoices WHERE id='SPLIT-1'")).rows[0].status, 'PARTIAL_PAID');

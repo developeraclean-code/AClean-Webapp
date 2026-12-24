@@ -5,9 +5,11 @@ const unpaid = new Set(['UNPAID', 'OVERDUE', 'PARTIAL_PAID']);
 export function invoiceWaAllocationRequest({ invoice, suggestion, requestId, partial, reviewReason = "" }) {
   const remaining = Number(invoice?.total) - Number(invoice?.paid_amount || 0);
   const amount = Number(suggestion?.amount);
+  const needsReview = suggestion?.status === 'DISMISSED' || !samePhone(suggestion?.phone, invoice?.phone);
   if (!requestId || !invoice?.id || !unpaid.has(invoice.status) || !suggestion?.id
-    || suggestion.status !== 'PENDING' || (suggestion.validation_status ?? 'PENDING') !== 'PENDING'
-    || !suggestion.image_url || (!samePhone(suggestion.phone, invoice.phone)
+    || !['PENDING', 'DISMISSED'].includes(suggestion.status) || (suggestion.validation_status ?? 'PENDING') !== 'PENDING'
+    || (suggestion.status === 'DISMISSED' && suggestion.invoice_id !== invoice.id)
+    || !suggestion.image_url || (needsReview
       && (!suggestion.phone || !invoice.phone || reviewReason.trim().length < 10))
     || !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(remaining)
     || remaining <= 0 || amount > remaining || Number(invoice.withheld_amount || 0) > 0) {
@@ -24,7 +26,7 @@ export function invoiceWaAllocationRequest({ invoice, suggestion, requestId, par
     p_method: 'transfer',
     p_note: partial ? 'DP / cicilan diverifikasi dari bukti WA' : 'Pelunasan cicilan diverifikasi dari bukti WA',
   };
-  if (!samePhone(suggestion.phone, invoice.phone)) {
+  if (needsReview) {
     payload.p_review_reason = reviewReason.trim();
     payload.p_expected_sender = suggestion.phone;
     payload.p_expected_customer = invoice.phone;

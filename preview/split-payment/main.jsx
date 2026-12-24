@@ -36,7 +36,7 @@ function Demo() {
     <pre aria-label="Invoice simulasi" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(invoice)}</pre>
     {!open && invoice.status === 'PARTIAL_PAID' && <button onClick={() => setOpen(true)}>Lampirkan bukti pelunasan</button>}
     {open && <AttachProofModal inv={{ ...invoice, initialSuggestionId: invoice.status === 'UNPAID' ? firstProof : secondProof }}
-      fotoSrc={() => image} supabase={database} fmt={fmt} currentUser={{ name: 'Owner Simulasi', role: 'Owner' }}
+      fotoSrc={() => image} apiHeaders={async () => ({})} supabase={database} fmt={fmt} currentUser={{ name: 'Owner Simulasi', role: 'Owner' }}
       setInvoicesData={updateInvoice} setOrdersData={() => {}} setPaymentSuggestions={() => {}}
       onSuggestionResolved={() => {}} showNotif={setNotice} onClose={() => setOpen(false)}
       markPaid={() => { throw new Error('Fallback dilarang'); }} />}

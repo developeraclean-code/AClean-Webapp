@@ -25,6 +25,14 @@ describe('alokasi dua bukti WA pada satu invoice', () => {
       .toMatchObject({ p_review_reason: 'Finance pelanggan membayar', p_expected_sender: other.phone, p_expected_customer: invoice.phone });
   });
 
+  it('memerlukan bukti dismissed yang tertaut dan alasan pemeriksaan', () => {
+    const dismissed = { ...proof, status: 'DISMISSED', invoice_id: invoice.id };
+    expect(() => invoiceWaAllocationRequest({ invoice, suggestion: dismissed, requestId, partial: true })).toThrow();
+    expect(invoiceWaAllocationRequest({ invoice, suggestion: dismissed, requestId, partial: true, reviewReason: 'Bukti diperiksa ulang' }))
+      .toMatchObject({ p_review_reason: 'Bukti diperiksa ulang', p_expected_sender: dismissed.phone });
+    expect(() => invoiceWaAllocationRequest({ invoice, suggestion: { ...dismissed, invoice_id: 'INV-OTHER' }, requestId, partial: true, reviewReason: 'Bukti diperiksa ulang' })).toThrow();
+  });
+
   it.each([
     { suggestion: { ...proof, phone: '6281111111111' } },
     { suggestion: { ...proof, status: 'CONFIRMED' } },

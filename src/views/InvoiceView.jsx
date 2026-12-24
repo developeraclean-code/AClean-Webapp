@@ -153,7 +153,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
       const d = await resp.json();
       if (d.success && d.url) {
         setUploadedUrl(d.url); setReviewAcknowledged(false);
-        if (inv.status !== "PAID" && d.key) {
+        if (inv.status !== "PAID" && d.key && !hasEarlierWaProof) {
           try {
             const queued = await fetch("/api/payment-media-manual-upload", {
               method: "POST", headers: { ...(await apiHeaders()), "Content-Type": "application/json" },
@@ -185,17 +185,19 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
   const remainingBalance = Number(inv.total) - Number(inv.paid_amount || 0);
   const hasEarlierWaProof = inv.status === "PARTIAL_PAID" && !!inv.payment_proof_url
     && !["verified-no-proof", "verified-manual-no-proof"].includes(inv.payment_proof_url);
+  const useManualFollowup = tab !== "wa" && hasEarlierWaProof;
   const useWaAllocation = tab === "wa" && !alreadyPaid && (partialProofMode ||
     (hasEarlierWaProof && Number(selSugg?.amount) === remainingBalance));
-  const allocationAllowed = !!selSugg && selSugg.status === "PENDING"
+  const allocationNeedsReview = !!selSugg && (selSugg.status === "DISMISSED" || !samePhone(selSugg.phone, inv.phone));
+  const allocationAllowed = !!selSugg && (selSugg.status === "PENDING" || (selSugg.status === "DISMISSED" && selSugg.invoice_id === inv.id))
     && (selSugg.validation_status ?? "PENDING") === "PENDING"
-    && (samePhone(selSugg.phone, inv.phone) || (!!selSugg.phone && !!inv.phone && reviewReason.trim().length >= 10))
+    && (!allocationNeedsReview || (!!selSugg.phone && !!inv.phone && reviewReason.trim().length >= 10))
     && Number.isSafeInteger(Number(selSugg.amount)) && Number(selSugg.amount) > 0
     && Number(selSugg.amount) <= remainingBalance && !Number(inv.withheld_amount || 0);
   const withholdingReview = paymentWithholdingReview(inv, selSugg);
   const combinedReview = combinedTransferReview(inv, selSugg);
   const canConfirm = !!chosenUrl && reviewAcknowledged && !busy && !allocationUncertain
-    && (!hasEarlierWaProof || useWaAllocation)
+    && (!hasEarlierWaProof || useWaAllocation || useManualFollowup || (hasAmountDifference && (hasExcessTransfer ? combinedReview.eligible : withholdingReview.eligible)))
     && (useWaAllocation
       ? allocationAllowed && (partialProofMode ? Number(selSugg.amount) < remainingBalance : Number(selSugg.amount) === remainingBalance)
       : !hasAmountDifference || ((hasExcessTransfer ? combinedReview.eligible : withholdingReview.eligible)
@@ -210,6 +212,38 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
     setBusy(true);
     let committed = false;
     try {
+      if (useManualFollowup) {
+        confirmationRef.current.id ||= crypto.randomUUID();
+        let result;
+        try {
+          const response = await supabase.rpc("confirm_invoice_manual_followup_atomic", {
+            p_id: confirmationRef.current.id, p_invoice_id: inv.id, p_proof_url: chosenUrl,
+            p_previous_proof_url: inv.payment_proof_url, p_expected_amount: remainingBalance,
+          });
+          if (response.error) throw response.error;
+          const [invoiceRead, receiptRead, paymentRead] = await Promise.all([
+            supabase.from("invoices").select("id,status,total,paid_amount,remaining_amount,payment_proof_url,job_id").eq("id", inv.id).single(),
+            supabase.from("invoice_manual_proof_receipts").select("id,invoice_id,amount,proof_url,previous_proof_url").eq("id", confirmationRef.current.id).single(),
+            supabase.from("invoice_payments").select("id,invoice_id,amount").eq("id", confirmationRef.current.id).single(),
+          ]);
+          if (invoiceRead.error || receiptRead.error || paymentRead.error) throw new Error("Hasil pembayaran belum dapat dibaca ulang");
+          result = invoiceRead.data;
+          const receipt = receiptRead.data;
+          if (result?.id !== inv.id || result.status !== "PAID" || Number(result.remaining_amount) !== 0
+            || Number(result.paid_amount) !== Number(inv.total) || result.payment_proof_url !== chosenUrl
+            || paymentRead.data?.id !== confirmationRef.current.id || paymentRead.data.invoice_id !== inv.id || Number(paymentRead.data.amount) !== remainingBalance
+            || receipt?.id !== confirmationRef.current.id || receipt.invoice_id !== inv.id || Number(receipt.amount) !== remainingBalance
+            || receipt.proof_url !== chosenUrl || receipt.previous_proof_url !== inv.payment_proof_url) {
+            throw new Error("Hasil pembayaran belum cocok dengan bukti dan saldo");
+          }
+        } catch (error) { setAllocationUncertain(true); throw error; }
+        committed = true;
+        setInvoicesData(prev => prev.map(i => i.id === inv.id ? { ...i, ...result } : i));
+        setOrdersData?.(prev => prev.map(order => (order.id === result.job_id || order.invoice_id === inv.id) && order.status !== "CANCELLED" ? { ...order, status: "PAID" } : order));
+        showNotif(`✅ Bukti pelunasan tersimpan; ${inv.id} lunas.`);
+        onClose();
+        return;
+      }
       if (tab === "wa") {
         confirmationRef.current.id ||= crypto.randomUUID();
         if (useWaAllocation) {
@@ -313,7 +347,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
   };
 
   const tabBtn = (k, label) => (
-    <button disabled={busy || allocationUncertain || (hasEarlierWaProof && k !== "wa")}
+    <button disabled={busy || allocationUncertain}
       onClick={() => { setTab(k); setReviewAcknowledged(false); setPartialProofMode(false); }} style={{
       flex: 1, padding: "8px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer",
       background: tab === k ? cs.accent : cs.card, color: tab === k ? "#fff" : cs.muted,
@@ -398,7 +432,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
                 <span style={{ display: "block", color: cs.muted, marginTop: 4 }}>Sisa setelah DP: {fmt(remainingBalance - Number(selSugg.amount))}. Bukti berikutnya dapat dilampirkan saat pelunasan; invoice tetap belum lunas.</span>
               </label>
             )}
-            {useWaAllocation && selSugg && !samePhone(selSugg.phone, inv.phone) && <label style={{ display: "block", color: cs.yellow, fontSize: 11, marginTop: 8 }}>Jelaskan hubungan pengirim dan customer (minimal 10 karakter)
+            {useWaAllocation && allocationNeedsReview && <label style={{ display: "block", color: cs.yellow, fontSize: 11, marginTop: 8 }}>Jelaskan hasil pemeriksaan bukti dan pengirim (minimal 10 karakter)
               <textarea value={reviewReason} disabled={busy || allocationUncertain} onChange={e => setReviewReason(e.target.value)} style={{ display: "block", width: "100%", marginTop: 4 }} />
             </label>}
             {useWaAllocation && !allocationAllowed && <div role="alert" style={{ color: cs.yellow, fontSize: 11, marginTop: 8 }}>Periksa status bukti, nominal, saldo, nomor, dan keterangan pengirim.</div>}
@@ -434,6 +468,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
           </div>
         )}
 
+        {useManualFollowup && <div style={{ color: cs.yellow, marginTop: 10, fontSize: 11 }}>Periksa bukti pelunasan sebesar {fmt(remainingBalance)}. Bukti DP sebelumnya tetap disimpan di Riwayat Bayar.</div>}
         {chosenUrl && <label style={{ display: "block", marginTop: 12, color: cs.yellow, fontSize: 11 }}>
           <input type="checkbox" checked={reviewAcknowledged} disabled={busy} onChange={e => setReviewAcknowledged(e.target.checked)} /> Saya sudah membuka bukti dan memeriksa pengirim, nominal, dan invoice {inv.id}{useWaAllocation && selSugg && !samePhone(selSugg.phone, inv.phone) ? `, serta memastikan pengirim membayar untuk ${inv.customer}` : ""} sebelum {alreadyPaid ? "melampirkan" : partialProofMode ? "mencatat DP / cicilan" : "menandai lunas"}.
         </label>}
@@ -441,7 +476,7 @@ export function AttachProofModal({ inv, fotoSrc, apiHeaders, supabase, markPaid,
           <button disabled={busy} onClick={closeModal} style={{ flex: 1, background: cs.card, border: "1px solid " + cs.border, color: cs.muted, padding: "11px", borderRadius: 10, cursor: "pointer", fontWeight: 600 }}>Batal</button>
           <button onClick={confirm} disabled={!canConfirm}
             style={{ flex: 2, background: canConfirm ? cs.green : cs.surface, border: "none", color: canConfirm ? "#fff" : cs.muted, padding: "11px", borderRadius: 10, cursor: canConfirm ? "pointer" : "not-allowed", fontWeight: 800, fontSize: 13 }}>
-            {busy ? "Proses…" : alreadyPaid ? "✅ Simpan Bukti" : partialProofMode ? "✅ Catat Bukti DP / Cicilan" : hasEarlierWaProof && useWaAllocation ? "✅ Catat Bukti Pelunasan" : hasExcessTransfer ? `✅ Alokasikan ${fmt(combinedReview.remaining)} & Lunas` : hasAmountDifference ? "✅ Catat Transfer + Potongan & Lunas" : "✅ Simpan Bukti & Tandai Lunas"}
+            {busy ? "Proses…" : alreadyPaid ? "✅ Simpan Bukti" : partialProofMode ? "✅ Catat Bukti DP / Cicilan" : useManualFollowup ? "✅ Catat Bukti Pelunasan" : hasEarlierWaProof && useWaAllocation ? "✅ Catat Bukti Pelunasan" : hasExcessTransfer ? `✅ Alokasikan ${fmt(combinedReview.remaining)} & Lunas` : hasAmountDifference ? "✅ Catat Transfer + Potongan & Lunas" : "✅ Simpan Bukti & Tandai Lunas"}
           </button>
         </div>
       </div>
@@ -502,8 +537,6 @@ const [scanningBukti, setScanningBukti] = useState(false);
 const [confirmingCash, setConfirmingCash] = useState(false);
 const [confirmingNoProof, setConfirmingNoProof] = useState(false);
 const [showAcUnitModal, setShowAcUnitModal] = useState(false);
-const [dpInvId, setDpInvId] = useState(null);
-const [dpAmount, setDpAmount] = useState("");
 
 // Invoice pada tab ini SUDAH PAID; aksi berikut hanya mengesahkan alasan tidak
 // adanya bukti. Semua target diproses atomik agar klik ganda / race tidak membuat
@@ -588,6 +621,12 @@ const openPayPanel = async (inv) => {
         proofs.push(...(rows || []));
         if ((rows || []).length < 200) break;
       }
+      const { data: manualProofs, error: manualProofError } = await supabase.from("invoice_manual_proof_receipts")
+        .select("id,amount,proof_url,created_at").eq("invoice_id", inv.id).order("created_at", { ascending: true });
+      if (manualProofError && manualProofError.code !== "42P01" && manualProofError.code !== "PGRST205") {
+        setPayProofError("Bukti manual belum dapat dimuat: " + manualProofError.message);
+      }
+      proofs.push(...(manualProofs || []).map(row => ({ ...row, image_url: row.proof_url, sender_name: "Manual" })));
       setPayProofs(proofs);
     }
   } catch (err) {
@@ -2289,36 +2328,10 @@ return (
                   {payPanelInvId === inv.id ? "✕ Tutup" : "💳 Catat Pembayaran"}
                 </button>
                 {(inv.invoice_type === "quotation_converted" || inv.invoice_type === "ac_unit_sale") && (
-                  <button onClick={() => { setDpInvId(inv.id); setDpAmount(""); }}
+                  <button onClick={() => openPayPanel(inv)}
                     style={{ background: "#06b6d422", border: "1px solid #06b6d444", color: "#06b6d4", padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontWeight: 600, fontSize: 12 }}>
                     💳 Catat DP
                   </button>
-                )}
-                {/* Inline DP input */}
-                {dpInvId === inv.id && (
-                  <div style={{ width: "100%", background: "#06b6d410", border: "1px solid #06b6d433", borderRadius: 8, padding: "10px 12px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 12, color: "#06b6d4", fontWeight: 700 }}>💳 Jumlah DP:</span>
-                    <input type="number" value={dpAmount} onChange={e => setDpAmount(e.target.value)} min={1} max={inv.total - 1}
-                      placeholder="Rp..." style={{ flex: 1, minWidth: 100, background: "#0f172a", border: "1px solid #06b6d444", borderRadius: 6, padding: "6px 10px", color: "#f8fafc", fontSize: 13, outline: "none" }} />
-                    <button onClick={async () => {
-                      const amt = Number(dpAmount);
-                      if (!amt || amt <= 0 || amt >= inv.total) { showNotif("⚠️ Jumlah DP tidak valid"); return; }
-                      const remaining = inv.total - amt;
-                      const { error } = await supabase.from("invoices").update({
-                        paid_amount: amt, remaining_amount: remaining, status: "PARTIAL_PAID",
-                        notes: (inv.notes ? inv.notes + " · " : "") + `DP ${fmt(amt)}`,
-                        pdf_url: null, pdf_generated_at: null,
-                      }).eq("id", inv.id);
-                      if (error) { showNotif("❌ Gagal catat DP: " + error.message); return; }
-                      setInvoicesData(prev => prev.map(i => i.id === inv.id
-                        ? { ...i, paid_amount: amt, remaining_amount: remaining, status: "PARTIAL_PAID", notes: (i.notes ? i.notes + " · " : "") + `DP ${fmt(amt)}` } : i));
-                      setDpInvId(null); setDpAmount("");
-                      showNotif(`✅ DP ${fmt(amt)} tercatat — sisa ${fmt(remaining)}`);
-                    }} style={{ padding: "6px 14px", borderRadius: 6, border: "none", background: "#06b6d4", color: "#fff", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
-                      Simpan DP
-                    </button>
-                    <button onClick={() => { setDpInvId(null); setDpAmount(""); }} style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #64748b44", background: "transparent", color: "#94a3b8", fontSize: 12, cursor: "pointer" }}>Batal</button>
-                  </div>
                 )}
                 <button onClick={() => invoiceReminderWA(inv)} style={{ background: cs.yellow + "22", border: "1px solid " + cs.yellow + "44", color: cs.yellow, padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12 }}>🔔 Reminder</button>
               </>
@@ -2530,7 +2543,7 @@ return (
                 </div>
               )}
               {!!payProofs.length && <div style={{ display: "grid", gap: 6, marginBottom: 12 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: cs.text }}>Bukti WA terverifikasi ({payProofs.length})</div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: cs.text }}>Bukti pembayaran terverifikasi ({payProofs.length})</div>
                 {payProofs.map((proof, index) => <div key={proof.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: cs.card, borderRadius: 7, padding: "7px 10px", fontSize: 11 }}>
                   <span style={{ color: cs.text }}>#{index + 1} · Nominal AI {fmt(proof.amount)} · {proof.transfer_date || (proof.created_at || "").slice(0, 10)} · {proof.sender_name || "WA"}</span>
                   <a href={fotoSrc(proof.image_url)} target="_blank" rel="noreferrer" style={{ color: cs.accent, whiteSpace: "nowrap" }}>Buka bukti ↗</a>

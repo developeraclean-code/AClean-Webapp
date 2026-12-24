@@ -263,3 +263,17 @@ dengan jeda dan batas percobaan. Migrasi 265 memasukkan penolakan host dalam
 pemulihan terbatas per job dan batch. Sumber yang tetap mengembalikan 404
 memerlukan file asli. Jalur normal menyimpan byte di wa-staging sebelum Vision
 dan memindahkan bukti teridentifikasi ke wa-inbox untuk tinjauan pembayaran.
+
+## Tindak lanjut pembayaran invoice (lokal, 24 Desember 2026)
+
+Tombol Catat DP untuk invoice quotation dan penjualan unit membuka formulir
+Catat Pembayaran yang memakai RPC cicilan. Bukti WA yang pernah diabaikan dan
+masih tertaut ke invoice dapat dicatat sebagai DP setelah alasan pemeriksaan
+serta konfirmasi. Pelunasan setelah DP dapat ditinjau sebagai potongan PPh,
+transfer gabungan, atau bukti manual dari URL/upload. Migrasi 268 mensyaratkan
+bukti DP terdahulu terhubung ke receipt dan saldo ledger cocok sebelum menerima
+bukti baru. Receipt bukti manual disimpan terpisah dan dibaca di Riwayat Bayar.
+
+Tanggal pembayaran untuk bukti manual mengikuti tanggal konfirmasi di Jakarta,
+sama seperti alokasi DP WA. Alur ini memerlukan migrasi 268 dan belum diterapkan
+pada database produksi. Uji lokal menggunakan data sintetis tanpa transaksi nyata.
