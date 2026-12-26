@@ -1,0 +1,46 @@
+// Synthetic PostgreSQL only; never reads .env or connects to production.
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createServer} from 'node:net';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {randomBytes} from 'node:crypto';
+const spec=process.env.ACLEAN_EMBEDDED_PG_MODULE;
+const {default:EmbeddedPostgres}=await import(spec?pathToFileURL(spec).href:'embedded-postgres');
+const port=await new Promise((resolve,reject)=>{const s=createServer();s.once('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
+const root=await mkdtemp(join(tmpdir(),'aclean-bonus-pg-'));
+const pg=new EmbeddedPostgres({databaseDir:join(root,'db'),port,user:'postgres',password:randomBytes(24).toString('hex'),persistent:true,postgresFlags:['-h','127.0.0.1','-k',root],onLog:()=>{},onError:()=>{}});
+let a,b;
+try {
+ await pg.initialise(); await pg.start(); a=await pg.getPgClient(); b=await pg.getPgClient(); await a.connect(); await b.connect();
+ await a.query(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE SCHEMA auth;
+ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-0000-0000-000000000001'::uuid $$;
+ CREATE FUNCTION public.get_my_role() RETURNS text LANGUAGE sql AS $$ SELECT 'Owner'::text $$;
+ CREATE TABLE user_profiles (id uuid,name text); CREATE TABLE app_settings (key text PRIMARY KEY,value text);
+ CREATE TABLE orders (id text PRIMARY KEY,date date,status text,service text,invoice_id text,is_team_split boolean,assigned_members text[],teknisi text,teknisi2 text,teknisi3 text,helper text,helper2 text,helper3 text);
+ CREATE TABLE invoices (id text PRIMARY KEY,job_id text,status text,total numeric,materials_detail text DEFAULT '[]');
+ CREATE TABLE order_bonuses (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id text,order_date date NOT NULL,bonus_type text NOT NULL,team_members text[] NOT NULL DEFAULT '{}',total_amount numeric NOT NULL DEFAULT 0,status text NOT NULL DEFAULT 'PENDING',paid_at timestamptz,gross_revenue numeric,material_cost numeric,material_cost_source text,created_by text,note text);
+ ALTER TABLE order_bonuses ENABLE ROW LEVEL SECURITY; CREATE POLICY base ON order_bonuses TO authenticated USING (true) WITH CHECK (true);
+ INSERT INTO user_profiles VALUES ('00000000-0000-0000-0000-000000000001','Owner');
+ INSERT INTO invoices(id,job_id,status,total) VALUES ('I1','J1','PAID',800000),('I2','J2','PAID',730000);
+ INSERT INTO orders(id,date,status,service,invoice_id,assigned_members) VALUES ('J1','2026-11-06','PAID','Cleaning','I1',ARRAY['Mulyadi','Boim']),('J2','2026-11-06','PAID','Repair','I2',ARRAY['Boim','Mulyadi']);`);
+ await a.query(await readFile(new URL('../migrations/269_daily_team_bonus_records.sql',import.meta.url),'utf8'));
+ const jobs=JSON.stringify([{id:'J1',invoiceId:'I1',revenue:800000,cost:0,costSource:'manual',materials:[]},{id:'J2',invoiceId:'I2',revenue:730000,cost:0,costSource:'manual',materials:[]}]);
+ const sql="SELECT public.save_daily_team_bonus('2026-11-06',ARRAY['Boim','Mulyadi'],$1::jsonb,NULL,50000) result";
+ const freon="INSERT INTO order_bonuses(order_id,order_date,bonus_type) VALUES ('J1','2026-11-06','freon')";
+ await a.query('BEGIN'); await b.query('BEGIN'); await a.query(sql,[jobs]);
+ const waiting=b.query(freon).then(()=>null,e=>e); await new Promise(r=>setTimeout(r,150)); await a.query('COMMIT');
+ assert.match((await waiting)?.message||'',/tercakup bonus omzet grup/); await b.query('ROLLBACK');
+ console.log('PASS concurrent daily then freon');
+ await a.query('DELETE FROM order_bonuses');
+ await a.query('BEGIN'); await b.query('BEGIN'); await a.query(freon);
+ const waiting2=b.query(sql,[jobs]).then(()=>null,e=>e); await new Promise(r=>setTimeout(r,150)); await a.query('COMMIT');
+ assert.match((await waiting2)?.message||'',/Bonus freon sudah tercatat/); await b.query('ROLLBACK');
+ console.log('PASS concurrent freon then daily');
+ await a.query('DELETE FROM order_bonuses');
+ await a.query('BEGIN'); await b.query('BEGIN'); const first=await a.query(sql,[jobs]);
+ const waiting3=b.query(sql,[jobs]); await new Promise(r=>setTimeout(r,150)); await a.query('COMMIT'); const second=await waiting3; await b.query('COMMIT');
+ assert.equal(first.rows[0].result.id,second.rows[0].result.id); assert.equal(second.rows[0].result.replayed,true);
+ console.log('PASS concurrent daily replay');
+} finally {if(a)await a.end();if(b)await b.end();await pg.stop().catch(()=>{});await rm(root,{recursive:true,force:true});}

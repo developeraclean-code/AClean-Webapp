@@ -163,3 +163,15 @@ describe("exporter", () => {
     expect(bonusRekapToPrintHTML(build(), { autoPrint: false })).not.toContain("window.print()");
   });
 });
+
+it('records a daily team bonus once per person without counting covered revenue twice', () => {
+ const daily = { id:'daily',order_id:null,order_date:OLD,bonus_type:'daily_team',daily_team_jobs:['J1','J2'],gross_revenue:1750000,total_amount:50000,amount_per_person:25000,member_count:2,team_members:['Mulyadi','Rian'],status:'PENDING' };
+ const r=buildBonusRekap({month:'2020-01',orders,invMap,bonusCategories:CATS,bonuses:[daily,bonuses[1]]});
+ expect(r.summary.totalBonus).toBe(85000);
+ expect(r.summary.totalNilaiTrx).toBe(1750000);
+ expect(r.summary.totalJobBonus).toBe(2);
+ expect(r.perPerson.find(p=>p.nama==='Mulyadi').jobCount).toBe(2);
+ expect(r.perPerson.find(p=>p.nama==='Mulyadi').total).toBe(42500);
+ expect(r.excluded.some(row=>row.orderId==='J2')).toBe(false);
+ expect(r.included.find(row=>row.service==='Bonus omzet harian tim').nilai).toBe(1750000);
+});

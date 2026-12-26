@@ -301,14 +301,14 @@ export const acknowledgePaidInvoicesWithoutProofAtomic = (supabase, invoiceIds, 
 export const applyOrderInvoiceReconciliation = (supabase) =>
   supabase.rpc("reconcile_order_invoice_links", { p_apply: true });
 
-export const voidBonus = (supabase, id, reason, voidedBy) =>
+export const voidBonus = (supabase, id, reason, voidedBy, wasPaid = false) =>
   supabase.from("order_bonuses").update({
     status: "VOID",
     void_reason: reason,
     voided_at: new Date().toISOString(),
     voided_by: voidedBy,
     updated_at: new Date().toISOString()
-  }).eq("id", id);
+  }).eq("id", id).in("status", wasPaid ? ["PAID"] : ["PENDING", "ELIGIBLE"]).select("id,status,void_reason").maybeSingle();
 
 // Conditional single-row update: a bonus paid or voided concurrently cannot be
 // changed here. The returned row is required before UI claims success.

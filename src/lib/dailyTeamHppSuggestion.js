@@ -16,6 +16,7 @@ export function currentInvoiceHppSuggestion(basis, inventory) {
 
 export function chooseDailyHppSuggestion(historical, current) {
   if (historical?.available) return { ...historical, kind:'historical' };
+  if (historical?.blocksCurrentEstimate) return { available:false, reason:historical.reason || 'Biaya historis perlu diperiksa' };
   if (current?.available) return { ...current, historicalReason:historical?.reason };
   return { available:false, reason:current?.reason || historical?.reason || 'HPP belum tersedia' };
 }

@@ -20,3 +20,9 @@ it('does not infer zero cost from absence of records or a pending receipt',()=>{
  expect(historicalHppSuggestion({jobId:'J1'}).available).toBe(false);
  expect(historicalHppSuggestion({jobId:'J1',transactions:[usage],expenses:[{order_id:'J1',approval_status:'PENDING_APPROVAL',amount:1000}]}).available).toBe(false);
 });
+
+it('marks incomplete recorded stock or a pending receipt as blocking current-price fallback',()=>{
+ expect(historicalHppSuggestion({jobId:'J1',transactions:[{...usage,unit_cost:null}]})).toMatchObject({available:false,blocksCurrentEstimate:true});
+ expect(historicalHppSuggestion({jobId:'J1',expenses:[{order_id:'J1',approval_status:'PENDING_APPROVAL',amount:1000}]})).toMatchObject({available:false,blocksCurrentEstimate:true});
+ expect(historicalHppSuggestion({jobId:'J1'}).blocksCurrentEstimate).toBeUndefined();
+});

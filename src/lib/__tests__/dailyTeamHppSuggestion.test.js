@@ -20,3 +20,10 @@ it('prefers known historical cost, otherwise uses the current estimate',()=>{
  expect(chooseDailyHppSuggestion({available:true,total:1000000,lines:[]},current)).toMatchObject({kind:'historical',total:1000000});
  expect(chooseDailyHppSuggestion({available:false,reason:'no historical'},current)).toMatchObject({kind:'current',total:1910000});
 });
+
+ it('blocks a zero current estimate when recorded historical material cost is incomplete',()=>{
+  const historical={available:false,blocksCurrentEstimate:true,reason:'HPP historis Freon belum lengkap'};
+  const current=currentInvoiceHppSuggestion({resolved:true,materials_detail:[{nama:'Jasa Cleaning',category:'LABOR',jumlah:1}]},inventory);
+  expect(current).toMatchObject({available:true,total:0});
+  expect(chooseDailyHppSuggestion(historical,current)).toEqual({available:false,reason:'HPP historis Freon belum lengkap'});
+ });

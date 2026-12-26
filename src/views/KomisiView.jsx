@@ -92,7 +92,7 @@ export default function KomisiView({ currentUser, supabase, bonusCategories = []
       if (filteredBonuses.length === 0) { return; }
       const headers = ["Tanggal", "Order", "Jenis Komisi", "Tim", "Bagian Saya (Rp)", "Total (Rp)", "Status", "Catatan"];
       const rows = filteredBonuses.map(b => [
-        b.order_date || "", b.order_id || "", BONUS_LABELS[b.bonus_type] || b.bonus_type || "",
+        b.order_date || "", b.order_id || "", (b.bonus_type === "daily_team" ? "Bonus Omzet Harian Tim" : BONUS_LABELS[b.bonus_type] || b.bonus_type || ""),
         (b.team_members || []).join(", "), Number(b.amount_per_person || 0), Number(b.total_amount || 0),
         STATUS_LABELS[effStatus(b)] || effStatus(b), b.note || b.void_reason || "",
       ]);
@@ -324,7 +324,7 @@ export default function KomisiView({ currentUser, supabase, bonusCategories = []
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                     <span style={{ fontSize: 16 }}>{STATUS_ICONS[est]}</span>
-                    <span style={{ fontWeight: 700, fontSize: 14, color: cs.text }}>{BONUS_LABELS[b.bonus_type] || b.bonus_type}</span>
+                    <span style={{ fontWeight: 700, fontSize: 14, color: cs.text }}>{b.bonus_type === "daily_team" ? "Bonus Omzet Harian Tim" : BONUS_LABELS[b.bonus_type] || b.bonus_type}</span>
                   </div>
                   <div style={{ fontSize: 11, color: cs.muted }}>
                     {b.order_id ? `[${b.order_id}]` : ""} · {fmtDate(b.order_date)}

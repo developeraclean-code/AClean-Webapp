@@ -18,6 +18,8 @@ import { loadBonusBillingContext, loadBonusHppInventory, loadDailyHistoricalHppS
 import { historicalHppSuggestion } from "../lib/dailyTeamHistoricalHpp.js";
 import { chooseDailyHppSuggestion, currentInvoiceHppSuggestion } from "../lib/dailyTeamHppSuggestion.js";
 import { dailyTeamMaterialSummary } from "../lib/dailyTeamBonusMaterials.js";
+import { dailyTeamBonusPolicy } from "../lib/dailyTeamBonusPolicy.js";
+import { saveDailyTeamBonus } from "../lib/dailyTeamBonusWrites.js";
 import { loadDailyTeamRules, saveFutureDailyRule } from "../lib/dailyTeamBonusRulesIO.js";
 import { saveScopedOrderBonuses } from "../lib/bonusBillingWrites.js";
 import { invoiceMaterialCostHPP } from "../lib/hpp.js";
@@ -38,7 +40,7 @@ import {
 } from "../data/reads.js";
 import {
   updateUserDailyRate, upsertWeeklyPayroll, updateWeeklyPayroll,
-  markPayrollPaid, insertOrderBonus, updateOrderBonus, markBonusPaid, markBonusesPaidBulkAtomic, voidBonus, voidUnpaidMaterialBonus,
+  markPayrollPaid, insertOrderBonus, updateOrderBonus, markBonusesPaidBulkAtomic, voidBonus, voidUnpaidMaterialBonus,
 } from "../data/writes.js";
 
 // ── Payroll helpers ──
@@ -758,7 +760,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
       const source = historicalResult.status === 'fulfilled' ? historicalResult.value : null;
       const inventory = inventoryResult.status === 'fulfilled' ? inventoryResult.value : null;
       const suggestions = Object.fromEntries(periodOrders.map(order => {
-        const historical = source ? historicalHppSuggestion({ jobId:order.id, transactions:source.transactions.filter(tx => tx.order_id === order.id), expenses:source.expenses.filter(expense => expense.order_id === order.id) }) : { available:false, reason:'Sumber historis tidak dapat dibaca' };
+        const historical = source ? historicalHppSuggestion({ jobId:order.id, transactions:source.transactions.filter(tx => tx.order_id === order.id), expenses:source.expenses.filter(expense => expense.order_id === order.id) }) : { available:false, blocksCurrentEstimate:true, reason:'Sumber historis tidak dapat dibaca' };
         const current = currentInvoiceHppSuggestion(periodBillingBases[order.id], inventory);
         return [order.id, chooseDailyHppSuggestion(historical, current)];
       }));
@@ -769,6 +771,15 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
 
   // Review-only HPP inputs never write financial data and reset with the month.
   const [dailyReviewHpp, setDailyReviewHpp] = useState({});
+  const [savingDailyKey, setSavingDailyKey] = useState(null);
+  const [dailySaveReady, setDailySaveReady] = useState(false);
+  useEffect(() => {
+    if (subTab !== "komisi") return;
+    let cancelled = false;
+    supabase.rpc("daily_team_bonus_save_ready").then(({data,error}) => { if (!cancelled) setDailySaveReady(!error && data === true); }).catch(() => { if (!cancelled) setDailySaveReady(false); });
+    return () => { cancelled = true; };
+  }, [subTab,supabase]);
+  const savingDailyRef = useRef(false);
   useEffect(() => { setDailyReviewHpp({}); }, [bonusMonth]);
   const dailyPreview = useMemo(() => dailyRules ? buildDailyTeamBonusPreview({
     orders: periodOrders, bases: periodBillingBases, invoices: periodInvMap, rules: dailyRules.rules,
@@ -791,7 +802,18 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
     showNotif?.('Bonus material dibatalkan.');
   };
 
-  const renderDailyGroup = group => <DailyTeamBonusCard key={group.key} group={group} bases={periodBillingBases} bonuses={bonuses} categories={bonusCategories} hpp={dailyReviewHpp} historical={dailyHistorical} canVoidMaterial={bolehBayar} onVoidMaterial={handleDailyMaterialVoid} onHppChange={(id, value) => setDailyReviewHpp(previous => ({ ...previous, [id]: value }))} renderJobReview={id => { const order = ordersNoBonus.find(item => item.id === id); return order ? renderOrderBonusReview(order) : null; }} renderJobBonuses={id => filteredBonuses.filter(bonus => bonus.order_id === id).map(renderSavedBonus)} />;
+  const handleSaveDaily = group => {
+    if (!bolehEditBonus || savingDailyRef.current || loadingBonus || bonusLoadError) return;
+    showConfirm?.({ message: `Simpan bonus omzet ${fmtRp(group.amount)} untuk ${group.members.join(', ')} pada ${fmtDate(group.date)}? HPP dan invoice harus sudah diperiksa. Bonus freon yang tercakup tidak ditambahkan.`, confirmText: 'Simpan Bonus Grup', onConfirm: async () => {
+      if (savingDailyRef.current) return;
+      savingDailyRef.current = true; setSavingDailyKey(group.key);
+      try { const sources = Object.fromEntries(group.jobs.map(job => [job.id, dailyReviewHpp[job.id] !== undefined && dailyReviewHpp[job.id] !== '' ? 'manual' : dailyHistorical.suggestions[job.id]?.kind])); const result = await saveDailyTeamBonus(supabase, group, bonuses, dailyRules, periodBillingBases, sources); await loadBonuses(); showNotif?.(result.replayed ? 'Bonus grup sudah tercatat; rekap dimuat ulang.' : 'Bonus grup tersimpan. Periksa statusnya di rekap.'); }
+      catch (error) { showNotif?.(error.message); await loadBonuses(); }
+      finally { savingDailyRef.current = false; setSavingDailyKey(null); }
+    }});
+  };
+  const savedForGroup = group => bonuses.find(b => b.bonus_type === 'daily_team' && b.order_date === group.date && (b.status !== 'VOID' || b.paid_at != null) && JSON.stringify([group.date,...(b.team_members || []).map(n=>String(n).trim().toLocaleLowerCase('id-ID')).sort((a,b)=>a.localeCompare(b,'id-ID'))]) === group.key);
+  const renderDailyGroup = group => <DailyTeamBonusCard key={group.key} group={group} bases={periodBillingBases} bonuses={bonuses} categories={bonusCategories} hpp={dailyReviewHpp} historical={dailyHistorical} canVoidMaterial={bolehBayar} onVoidMaterial={handleDailyMaterialVoid} onHppChange={(id, value) => setDailyReviewHpp(previous => ({ ...previous, [id]: value }))} renderJobReview={id => { const order = ordersNoBonus.find(item => item.id === id); return order ? renderOrderBonusReview(order, dailySaveReady && (Boolean(savedForGroup(group)) || dailyTeamBonusPolicy(group) !== 'material')) : null; }} renderJobBonuses={id => filteredBonuses.filter(bonus => bonus.order_id === id).map(renderSavedBonus)} savedDaily={savedForGroup(group)} canSaveDaily={dailySaveReady && bolehEditBonus && !loadingBonus && !bonusLoadError} savingDaily={savingDailyKey === group.key} policyEnabled={dailySaveReady} onSaveDaily={handleSaveDaily} />;
 
   // Rekap bulanan siap-cetak (dibangun dari data yang sama dengan tab Komisi).
   const bonusRekap = useMemo(() => buildBonusRekap({
@@ -1084,7 +1106,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   // Status PAID/paid_at sengaja tidak disentuh: revisi memperbaiki detail bonus,
   // bukan membatalkan pembayaran. Perubahan sesudah bayar diberi warning + audit.
   const openBonusEdit = (bonus) => {
-    if (!bolehEditBonus || bonus?.bonus_type === "dismissed" || bonus?.status === "VOID") return;
+    if (!bolehEditBonus || bonus?.bonus_type === "daily_team" || bonus?.bonus_type === "dismissed" || bonus?.status === "VOID") return;
     setEditBonusForm({
       id: bonus.id,
       bonus_type: bonus.bonus_type,
@@ -1153,9 +1175,10 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   // ── Void bonus ──
   const handleVoid = async () => {
     if (!voidForm?.reason?.trim()) { showNotif?.("❌ Isi alasan void"); return; }
-    await voidBonus(supabase, voidForm.id, voidForm.reason, currentUser?.name);
+    const {data,error} = await voidBonus(supabase, voidForm.id, voidForm.reason, currentUser?.name, Boolean(voidForm.wasPaid));
+    if (error || data?.status !== "VOID") { showNotif?.("❌ Pembatalan belum dapat dipastikan. Refresh dan periksa status bonus sebelum mencoba lagi."); await loadBonuses(); return; }
     setVoidForm(null);
-    loadBonuses();
+    await loadBonuses();
     showNotif?.("✅ Bonus di-void: " + voidForm.reason);
   };
 
@@ -1165,8 +1188,13 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
       message: `Tandai bonus ${BONUS_LABELS[bonus.bonus_type]} [${bonus.order_id}] sebagai DIBAYAR?\nTotal: ${fmtRp(bonus.total_amount)} dibagi ${bonus.member_count} orang = ${fmtRp(bonus.amount_per_person)}/orang`,
       confirmText: "Ya, Tandai Dibayar",
       onConfirm: async () => {
-        await markBonusPaid(supabase, bonus.id, currentUser?.name);
-        loadBonuses();
+        const mutationKey = `bonus-single:${bonus.id}:${globalThis.crypto?.randomUUID?.() || Date.now()}`;
+        const {data,error} = await markBonusesPaidBulkAtomic(supabase, [bonus.id], currentUser?.name, mutationKey);
+        if (error || !data || Number(data.updated_count) !== 1) {
+          showNotif?.("❌ Pembayaran belum dapat dipastikan. Refresh dan periksa status sebelum mencoba lagi.");
+          await loadBonuses(); return;
+        }
+        await loadBonuses();
         showNotif?.("✅ Bonus ditandai dibayar");
       }
     });
@@ -1255,7 +1283,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
     );
   };
 
-  const renderOrderBonusReview = o => {
+  const renderOrderBonusReview = (o, blockFreon = false) => {
                     const team = [o.teknisi, o.teknisi2, o.teknisi3, o.helper, o.helper2, o.helper3].filter(Boolean);
                     const basis = periodBillingBases[o.id];
                     const inv = scopedBonusInvoice(basis);
@@ -1330,7 +1358,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
                             <BonusInputForm
                               key={basis?.signature || `${o.id}:unresolved`}
                               orderRow={o} inv={inv} team={team} ordersData={ordersData}
-                              onSave={handleSaveBonus} onCancel={() => closeBonusCard(o.id)}
+                              onSave={handleSaveBonus} onCancel={() => closeBonusCard(o.id)} blockFreon={blockFreon}
                               billingBasis={basis} saving={savingBonusIds.has(o.id) || loadingBonus}
                               bonusCategories={bonusCategories} BONUS_LABELS={BONUS_LABELS} BONUS_DEFAULTS={BONUS_DEFAULTS}
                             />
@@ -1346,7 +1374,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                       <span style={{ background: STATUS_COLORS[est], color: "#fff", borderRadius: 5, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>{STATUS_LABELS[est]}</span>
-                      <span style={{ fontWeight: 700, fontSize: 14, color: cs.text }}>{b.bonus_type === "dismissed" ? "🚫 Tidak Dapat Bonus" : (BONUS_LABELS[b.bonus_type] || b.bonus_type)}</span>
+                      <span style={{ fontWeight: 700, fontSize: 14, color: cs.text }}>{b.bonus_type === "dismissed" ? "🚫 Tidak Dapat Bonus" : (b.bonus_type === "daily_team" ? "Bonus Omzet Harian Tim" : BONUS_LABELS[b.bonus_type] || b.bonus_type)}</span>
                     </div>
                     <div style={{ fontSize: 12, color: cs.muted }}>
                       [{b.order_id || "-"}] · {fmtDate(b.order_date)} · {(b.team_members || []).join(", ")}
@@ -1369,7 +1397,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
                       <div style={{ fontSize: 11, color: cs.muted }}>Total Tim</div>
                       <div style={{ fontWeight: 800, fontSize: 16, color: cs.accent }}>{fmtRp(b.total_amount)}</div>
                       <div style={{ fontSize: 11, color: cs.muted }}>÷{b.member_count || 1} = {fmtRp(b.amount_per_person)}/org</div>
-                      {bolehEditBonus && est !== "VOID" && (
+                      {bolehEditBonus && b.bonus_type !== "daily_team" && est !== "VOID" && (
                         <button onClick={() => editBonusForm?.id === b.id ? setEditBonusForm(null) : openBonusEdit(b)}
                           style={{ marginTop: 7, padding: "5px 12px", borderRadius: 7, background: editBonusForm?.id === b.id ? cs.surface : cs.yellow + "18", border: "1px solid " + cs.yellow + "66", color: cs.yellow, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>
                           {editBonusForm?.id === b.id ? "✕ Tutup Edit" : "✏️ Edit Bonus"}
@@ -1966,7 +1994,8 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
               <div style={{ fontWeight: 800, fontSize: 14, color: cs.accent }}>Bonus omzet bersih harian tim — pratinjau</div>
               {dailyRulesError && <div role="alert" style={{color:cs.red}}>Tarif bonus tidak dapat dibaca: {dailyRulesError}. Perhitungan dihentikan.</div>}
               {!dailyRules && !dailyRulesError && <div>Memuat tarif bonus…</div>}
-              <p style={{ fontSize: 11, color: cs.muted }}>Satu kartu per tanggal dan susunan tim, termasuk kandidat material di bawah ambang omzet. Bonus harian masih simulasi dan belum disimpan atau dibayarkan. HPP otomatis memakai biaya historis jika tersedia; jika tidak, estimasi dari rincian invoice dan harga beli saat ini. Periksa atau edit sebelum digunakan.</p>
+              <p style={{ fontSize: 11, color: cs.muted }}>Satu kartu per tanggal dan susunan tim. HPP yang tersedia adalah usulan untuk ditinjau. Bonus hanya tercatat setelah disimpan dan dikonfirmasi di rekap; pencatatan tidak melakukan pembayaran.</p>
+              {!dailySaveReady && <div style={{color:cs.yellow,fontSize:11}}>Penyimpanan bonus grup belum tersedia; kartu masih berupa simulasi.</div>}
               {dailyHistorical.loading && <div style={{fontSize:11,color:cs.muted}}>Menghitung HPP material…</div>}
               {dailyHistorical.error && <div role="alert" style={{fontSize:11,color:cs.yellow}}>Sumber HPP tidak dapat dimuat: {dailyHistorical.error}. Tidak dianggap nol.</div>}
               {loadingBonus && <div>Memuat dasar perhitungan…</div>}
@@ -1997,7 +2026,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
               <div style={{ background: cs.surface, borderRadius: 10, padding: 14, border: "1px solid " + cs.yellow }}>
                 <div style={{ fontWeight: 700, fontSize: 13, color: cs.yellow, marginBottom: 10 }}>⚠️ {ungroupedOrders.length} Order Bulan {fmtMonth(bonusMonth)} Belum Di-review Bonus</div>
                 <div style={{ display: "grid", gap: 8 }}>
-                  {ungroupedOrders.map(renderOrderBonusReview)}
+                  {ungroupedOrders.map(order => renderOrderBonusReview(order, dailySaveReady && order.date >= '2026-11-01'))}
                 </div>
               </div>
             )}
@@ -2310,7 +2339,7 @@ function BonusEditForm({ form, setForm, memberOptions, bonusCategories, bonusLab
 
 // Form input bonus per order — MULTI-KATEGORI (1 order bisa dapat >1 bonus, mis. Freon + Kapasitor).
 // Centang kategori yang berlaku, isi nominal, pilih tim sekali → simpan beberapa baris komisi sekaligus.
-export function BonusInputForm({ orderRow, inv, billingBasis, saving = false, team, ordersData, onSave, onCancel, bonusCategories = [], BONUS_LABELS = {}, BONUS_DEFAULTS = {} }) {
+export function BonusInputForm({ orderRow, inv, billingBasis, saving = false, team, ordersData, onSave, onCancel, bonusCategories = [], BONUS_LABELS = {}, BONUS_DEFAULTS = {}, blockFreon = false }) {
   const isComplain = orderRow.service === "Complain";
   const detected   = detectBonusFromInvoice(inv?.materials_detail, orderRow.service, bonusCategories);
   const installInfo = orderRow.service === "Install"
@@ -2405,7 +2434,7 @@ export function BonusInputForm({ orderRow, inv, billingBasis, saving = false, te
 
   // Kumpulkan entri bonus terpilih → tiap entri jadi 1 baris order_bonuses.
   const entries = [];
-  const blockedCategory = id => !billingBasis?.resolved || (billingBasis.shared && !detected.detected.includes(id));
+  const blockedCategory = id => (id === 'freon' && blockFreon) || !billingBasis?.resolved || (billingBasis.shared && !detected.detected.includes(id));
   fixedCats.forEach(c => { if (!blockedCategory(c.id) && enabled[c.id] && amounts[c.id] > 0) entries.push({ bonus_type: c.id, total_amount: amounts[c.id], gross_revenue: null, material_cost: null }); });
   if (installInfo?.tier && enabled[installInfo.tier] && amounts[installInfo.tier] > 0)
     entries.push({ bonus_type: installInfo.tier, total_amount: amounts[installInfo.tier], gross_revenue: null, material_cost: null });
@@ -2466,6 +2495,7 @@ export function BonusInputForm({ orderRow, inv, billingBasis, saving = false, te
       </div>}
       {billingBasis?.warnings?.map(warning => <div key={warning} style={{ color: "#fcd34d", fontSize: 11, marginBottom: 8 }}>{warning}</div>)}
 
+      {blockFreon && <div role="status" style={{color:cs.yellow,fontSize:11,marginBottom:8}}>Bonus freon tidak dapat dicatat saat bonus grup memenuhi syarat atau belum pasti. Periksa HPP grup terlebih dahulu.</div>}
       {/* Peringatan Complain */}
       {isComplain && (
         <div style={{ background: "#3f1515", border: "1px solid #ef4444", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "#fca5a5", marginBottom: 12 }}>
@@ -2484,7 +2514,7 @@ export function BonusInputForm({ orderRow, inv, billingBasis, saving = false, te
         return (
           <div key={c.id} style={rowStyle(on)}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", flex: 1, minWidth: 0 }}>
-              <input type="checkbox" checked={on} disabled={blockedCategory(c.id)} onChange={() => toggle(c.id)} />
+              <input type="checkbox" checked={on && !blockedCategory(c.id)} disabled={blockedCategory(c.id)} onChange={() => toggle(c.id)} />
               <span style={{ fontSize: 12, color: "#e2e8f0", fontWeight: 600 }}>{c.label}</span>
               {isDet && <span style={{ fontSize: 9, background: "#1e3a5f", color: "#93c5fd", borderRadius: 4, padding: "1px 5px" }}>✨ terdeteksi</span>}
             </label>

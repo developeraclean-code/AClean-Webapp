@@ -46,7 +46,7 @@ function rp(n) { return "Rp " + Number(n || 0).toLocaleString("id-ID"); }
  * @param {Array}  p.bonusCategories  kategori bonus aktif (untuk label + deteksi material)
  */
 export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {}, bonusCategories = [], billingBases = null }) {
-  const labels = Object.fromEntries(bonusCategories.map(c => [c.id, c.label]));
+  const labels = { daily_team: "Bonus Omzet Harian Tim", ...Object.fromEntries(bonusCategories.map(c => [c.id, c.label])) };
   const orderMap = Object.fromEntries(orders.map(o => [o.id, o]));
 
   const bases = billingBases || buildBonusBillingBases({ orders, invoices: Object.values(invMap) });
@@ -78,7 +78,8 @@ export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {},
       nama, jobIds: new Set(), total: 0, paid: 0, eligible: 0, pending: 0,
     };
     const amt = Number(bonus.amount_per_person || 0);
-    p.jobIds.add(bonus.order_id || bonus.id);
+    if (bonus.bonus_type === "daily_team" && bonus.daily_team_jobs?.length) bonus.daily_team_jobs.forEach(id => p.jobIds.add(id));
+    else p.jobIds.add(bonus.order_id || bonus.id);
     p.total += amt;
     if (est === "PAID") p.paid += amt;
     else if (est === "ELIGIBLE") p.eligible += amt;
@@ -136,19 +137,21 @@ export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {},
       c.amount += amt;
     }
 
-    const nilai = o ? totalOf(o) : Number(aktif[0]?.gross_revenue || 0);
+    const daily = aktif[0]?.bonus_type === "daily_team";
+    const nilai = daily ? Number(aktif[0]?.gross_revenue || 0) : o ? totalOf(o) : Number(aktif[0]?.gross_revenue || 0);
     included.push({
       orderId:  orderId.startsWith("(tanpa-order)") ? "-" : orderId,
       date:     aktif[0]?.order_date || o?.date || null,
       customer: o?.customer || "-",
-      service:  o?.service || "-",
+      service:  daily ? "Bonus omzet harian tim" : o?.service || "-",
       units:    o?.units ?? "-",
       teknisi:  orderTeknisi(o).join(", ") || [...team].join(", ") || "-",
       helper:   orderHelper(o).join(", ") || "-",
       tim:      [...team].join(", ") || "-",
       memberCount,
       nilai,
-      ...billingInfo(o),
+      ...(daily ? { invoiceId: null, billingUnresolved: false, billingReason: "", billingWarnings: [] } : billingInfo(o)),
+      dailyJobIds: daily ? (aktif[0].daily_team_jobs || []) : [],
       freon, kapasitor, lain,
       lainDetail: lainDetail.join(" + "),
       totalBonus,
@@ -161,7 +164,8 @@ export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {},
   }
 
   // ── Job SELESAI yang tidak punya bonus aktif → kenapa tidak termasuk ──
-  const orderIdsWithBonus = new Set(Object.keys(byOrder).filter(k => byOrder[k].some(b => effBonusStatus(b) !== "VOID")));
+  const orderIdsWithBonus = new Set(Object.keys(byOrder).filter(k => byOrder[k].some(b => b.bonus_type !== "daily_team" && effBonusStatus(b) !== "VOID")));
+  for (const b of bonuses) if (b.bonus_type === "daily_team" && effBonusStatus(b) !== "VOID") for (const id of b.daily_team_jobs || []) orderIdsWithBonus.add(id);
   for (const o of orders) {
     if (orderIdsWithBonus.has(o.id)) continue;
     const inv  = invOf(o);
@@ -216,7 +220,15 @@ export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {},
     const basis = bases[row.orderId];
     if (basis?.invoiceTotal != null) unallocatedInvoices.set(row.invoiceId, Number(basis.invoiceTotal));
   }
-  const totalNilaiTrx = included.reduce((s, row) => s + Number(row.nilai || 0), 0) +
+  const ordinaryIds = new Set(included.filter(row => !row.dailyJobIds?.length).map(row => row.orderId));
+  const dailyIds = new Set(included.flatMap(row => row.dailyJobIds || []).filter(id => !ordinaryIds.has(id)));
+  const dailyRevenue = [...dailyIds].reduce((sum, id) => {
+    const basis = bases[id];
+    if (basis?.resolved) return sum + Number(basis.total || 0);
+    if (basis?.invoiceId && basis.invoiceTotal != null) unallocatedInvoices.set(basis.invoiceId, Number(basis.invoiceTotal));
+    return sum;
+  }, 0);
+  const totalNilaiTrx = included.reduce((s, row) => s + (row.dailyJobIds?.length ? 0 : Number(row.nilai || 0)), 0) + dailyRevenue +
     [...unallocatedInvoices.values()].reduce((s, value) => s + value, 0);
 
   return {
@@ -227,7 +239,7 @@ export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {},
     excluded,
     perPerson,
     summary: {
-      totalJobBonus:  included.length,
+      totalJobBonus:  orderIdsWithBonus.size,
       totalBonus:     included.reduce((s, r) => s + r.totalBonus, 0),
       totalFreon:     included.reduce((s, r) => s + r.freon, 0),
       totalKapasitor: included.reduce((s, r) => s + r.kapasitor, 0),

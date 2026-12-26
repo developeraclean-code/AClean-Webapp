@@ -695,7 +695,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
   const [bonusCategories, setBonusCategories] = useState(DEFAULT_BONUS_CATEGORIES);
   // Build BONUS_LABELS & BONUS_DEFAULTS from bonusCategories dynamically
   const BONUS_LABELS = useMemo(() => {
-    const labels = {};
+    const labels = { daily_team: "Bonus Omzet Harian Tim" };
     bonusCategories.forEach(cat => { labels[cat.id] = cat.label; });
     return labels;
   }, [bonusCategories]);
