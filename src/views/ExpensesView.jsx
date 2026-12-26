@@ -392,9 +392,9 @@ const filtered = (isTrash ? deletedData : (workspaceV2 ? (workspace?.rows || [])
   return true;
 });
 
-const totalFilteredCount = workspaceV2 ? Number(workspace?.total_count || 0) : filtered.length;
+const totalFilteredCount = !isTrash && workspaceV2 ? Number(workspace?.total_count || 0) : filtered.length;
 const totalPage = Math.ceil(totalFilteredCount / EXPENSE_PAGE_SIZE) || 1;
-const pageData = (workspaceV2 ? filtered : filtered.slice((expensePage - 1) * EXPENSE_PAGE_SIZE, expensePage * EXPENSE_PAGE_SIZE))
+const pageData = (!isTrash && workspaceV2 ? filtered : filtered.slice((expensePage - 1) * EXPENSE_PAGE_SIZE, expensePage * EXPENSE_PAGE_SIZE))
   .slice()
   .sort((a, b) => {
     if (expenseSort === "date_asc") return (a.date || "").localeCompare(b.date || "");
@@ -404,7 +404,7 @@ const pageData = (workspaceV2 ? filtered : filtered.slice((expensePage - 1) * EX
     return (b.date || "").localeCompare(a.date || "");
   });
 // Total tidak menghitung biaya PENDING_APPROVAL (belum disetujui Owner).
-const grandTotal = workspaceV2 ? Number(workspace?.total_amount || 0) : filtered.reduce((s, e) => s + (e.approval_status === "PENDING_APPROVAL" ? 0 : Number(e.amount || 0)), 0);
+const grandTotal = !isTrash && workspaceV2 ? Number(workspace?.total_amount || 0) : filtered.reduce((s, e) => s + (e.approval_status === "PENDING_APPROVAL" ? 0 : Number(e.amount || 0)), 0);
 const pendingApprovals = (expensesData || []).filter(e => e.approval_status === "PENDING_APPROVAL" && !e.deleted_at);
 const pendingApprovalCount = workspaceV2 ? Number(workspace?.pending_approval_count || 0) : pendingApprovals.length;
 const pendingApprovalSum = workspaceV2 ? Number(workspace?.pending_approval_amount || 0) : pendingApprovals.reduce((s, e) => s + Number(e.amount || 0), 0);
@@ -414,7 +414,7 @@ const catLabel = (c) => c === "material_purchase" ? "Pembelian Material" : c ===
 const tabLabel = isTrash ? "Dihapus" : expenseTab === "material_purchase" ? "Pembelian Material" : expenseTab === "petty_cash" ? "Petty Cash" : "Semua";
 const periodLabel = (expenseDateFrom && expenseDateTo)
   ? (expenseDateFrom === expenseDateTo ? fmtTanggal(expenseDateFrom) : `${fmtTanggal(expenseDateFrom)} – ${fmtTanggal(expenseDateTo)}`)
-  : "Semua tanggal";
+  : expenseDateFrom ? `Sejak ${fmtTanggal(expenseDateFrom)}` : expenseDateTo ? `Sampai ${fmtTanggal(expenseDateTo)}` : "Semua tanggal";
 const fileTag = (expenseDateFrom && expenseDateTo)
   ? (expenseDateFrom === expenseDateTo ? expenseDateFrom : `${expenseDateFrom}_${expenseDateTo}`)
   : "semua";
@@ -503,7 +503,6 @@ const shiftDay = (d, delta) => {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 };
 const goDay = (d) => { setExpenseDateFrom(d); setExpenseDateTo(d); setExpensePage(1); };
-const fmtDayLong = (d) => new Date(d + "T00:00:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
 const resetForm = () => {
   setNewExpenseForm({
@@ -811,12 +810,12 @@ return (
     )}
 
     {/* Tab bar */}
-    <div style={{ display: "flex", gap: 6 }}>
+    <div style={{ display: "flex", gap: 6, overflowX: "auto", borderBottom: "1px solid " + cs.border }}>
       {[["petty_cash", "💰 Petty Cash"], ["material_purchase", "🔧 Pembelian Material"], ["pending_ai", "🤖 Pending AI" + (pendingAi.length ? ` (${pendingAi.length})` : "")], ...(isOwner ? [["deleted", "🗑️ Dihapus"]] : [])].map(([v, lbl]) => (
         <button key={v} onClick={() => { setExpenseTab(v); setExpensePage(1); setExpenseFilter("Semua"); }}
           style={{
-            padding: "8px 16px", borderRadius: 10, border: "1px solid " + (expenseTab === v ? cs.accent : cs.border),
-            background: expenseTab === v ? cs.accent + "22" : cs.card,
+            padding: "11px 16px", whiteSpace: "nowrap", border: 0, borderBottom: "2px solid " + (expenseTab === v ? cs.accent : "transparent"),
+            background: "transparent",
             color: expenseTab === v ? cs.accent : cs.muted, fontWeight: expenseTab === v ? 700 : 400,
             cursor: "pointer", fontSize: 13
           }}>
@@ -907,85 +906,55 @@ return (
       </div>
     )}
 
-    {/* ── Navigasi per-hari (geser ◀ ▶) — ringkas, tak perlu pusing baris & paginasi ── */}
-    {!isPendingAi && (
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: cs.card, border: "1px solid " + cs.border, borderRadius: 12, padding: "10px 14px" }}>
-        <button onClick={() => goDay(shiftDay(dayMode ? expenseDateFrom : TODAY, -1))}
-          title="Hari sebelumnya"
-          style={{ background: cs.surface, border: "1px solid " + cs.border, color: cs.text, borderRadius: 9, width: 38, height: 38, cursor: "pointer", fontSize: 15, fontWeight: 700 }}>◀</button>
-        <div style={{ minWidth: 210, textAlign: "center", flex: "0 1 auto" }}>
-          {dayMode ? (
-            <>
-              <div style={{ fontWeight: 800, fontSize: 15, color: cs.text }}>
-                {fmtDayLong(expenseDateFrom)}{expenseDateFrom === TODAY && <span style={{ fontSize: 11, color: cs.accent, marginLeft: 6 }}>Hari Ini</span>}
-              </div>
-              <div style={{ fontSize: 11, color: cs.muted }}>{totalFilteredCount} transaksi · Total Rp {grandTotal.toLocaleString("id-ID")}</div>
-            </>
-          ) : (
-            <div style={{ fontSize: 13, fontWeight: 700, color: cs.muted }}>
-              {(expenseDateFrom || expenseDateTo) ? `Rentang: ${expenseDateFrom || "…"} — ${expenseDateTo || "…"}` : "Semua tanggal"} · {totalFilteredCount} transaksi
-            </div>
-          )}
-        </div>
-        <button onClick={() => goDay(shiftDay(dayMode ? expenseDateFrom : TODAY, +1))}
-          title="Hari berikutnya"
-          style={{ background: cs.surface, border: "1px solid " + cs.border, color: cs.text, borderRadius: 9, width: 38, height: 38, cursor: "pointer", fontSize: 15, fontWeight: 700 }}>▶</button>
-        <span style={{ flex: 1 }} />
-        {dayMode ? (
-          <>
-            <button onClick={() => goDay(TODAY)} style={{ background: cs.accent + "18", border: "1px solid " + cs.accent + "44", color: cs.accent, borderRadius: 9, padding: "8px 12px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>Hari ini</button>
-            <button onClick={() => { setExpenseDateFrom(""); setExpenseDateTo(""); setExpensePage(1); }} style={{ background: "transparent", border: "1px solid " + cs.border, color: cs.muted, borderRadius: 9, padding: "8px 12px", cursor: "pointer", fontSize: 12 }}>Semua tanggal</button>
-          </>
-        ) : (
-          <button onClick={() => goDay(TODAY)} style={{ background: cs.accent + "18", border: "1px solid " + cs.accent + "44", color: cs.accent, borderRadius: 9, padding: "8px 12px", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>📅 Mode per-hari</button>
-        )}
-      </div>
-    )}
-
-    {/* Filter row: subcategory chips + month quick-select dalam satu baris */}
     {!isPendingAi && <>
-    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-      {/* Subcategory chips — petty_cash only */}
-      {expenseTab === "petty_cash" && QUICK_FILTERS.map(f => (
-        <button key={f} onClick={() => { setExpenseFilter(f); setExpensePage(1); }}
-          style={{
-            padding: "5px 12px", borderRadius: 20, cursor: "pointer", fontSize: 12,
-            border: "1px solid " + (expenseFilter === f ? cs.accent : cs.border),
-            background: expenseFilter === f ? cs.accent + "22" : "transparent",
-            color: expenseFilter === f ? cs.accent : cs.muted,
-            fontWeight: expenseFilter === f ? 700 : 400
-          }}>
-          {f}
-        </button>
-      ))}
+    {/* Ringkasan menggunakan total terfilter yang sama dengan daftar dan ekspor. */}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+      <div style={{ flex: "2 1 240px", background: cs.accent + "18", border: "1px solid " + cs.accent + "44", borderRadius: 14, padding: "16px 18px" }}>
+        <div style={{ color: cs.muted, fontSize: 12 }}>Total pengeluaran · {periodLabel}</div>
+        <div style={{ color: cs.text, fontSize: 24, fontWeight: 800, marginTop: 4 }}>{(isTrash ? loadingDeleted : workspaceLoading || workspaceError) ? "—" : `Rp ${grandTotal.toLocaleString("id-ID")}`}</div>
+        <div style={{ color: cs.muted, fontSize: 11 }}>Tidak termasuk biaya yang menunggu approval</div>
+      </div>
+      <div style={{ flex: "1 1 150px", background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: "16px 18px" }}>
+        <div style={{ color: cs.muted, fontSize: 12 }}>Transaksi sesuai filter</div>
+        <div style={{ color: cs.text, fontSize: 24, fontWeight: 800, marginTop: 4 }}>{(isTrash ? loadingDeleted : workspaceLoading || workspaceError) ? "—" : totalFilteredCount}</div>
+        <div style={{ color: cs.muted, fontSize: 11 }}>Termasuk yang menunggu approval</div>
+      </div>
+    </div>
 
-      {/* Separator */}
-      <span style={{ color: cs.border, fontSize: 16, userSelect: "none", margin: "0 4px" }}>|</span>
-
-      {/* Month quick-select */}
-      <span style={{ fontSize: 11, color: cs.muted }}>📅</span>
-      {MONTH_QUICK.map(({ label, from, to }) => {
-        const isActive = expenseDateFrom === from && expenseDateTo === to;
-        return (
-          <button key={from}
-            onClick={() => { setExpenseDateFrom(from); setExpenseDateTo(to); setExpensePage(1); }}
-            style={{
-              padding: "5px 12px", borderRadius: 20, cursor: "pointer", fontSize: 12,
-              border: "1px solid " + (isActive ? "#a855f7" : cs.border),
-              background: isActive ? "#a855f722" : "transparent",
-              color: isActive ? "#a855f7" : cs.muted,
-              fontWeight: isActive ? 700 : 400
-            }}>
-            {label}
-          </button>
-        );
-      })}
-      {(expenseDateFrom || expenseDateTo) && (
-        <button onClick={() => { setExpenseDateFrom(""); setExpenseDateTo(""); setExpensePage(1); }}
-          style={{ background: "transparent", border: "none", color: cs.muted, fontSize: 11, cursor: "pointer", padding: "4px 4px" }}>
-          ✕
-        </button>
-      )}
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <input value={expenseSearch} onChange={e => { setExpenseSearch(e.target.value); setExpensePage(1); }} aria-label="Cari biaya"
+        placeholder="Cari keterangan / nama..." style={{ flex: "1 1 220px", minWidth: 0, background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "9px 12px", fontSize: 13 }} />
+      {expenseTab === "petty_cash" && <label style={{ color: cs.muted, fontSize: 11 }}>Kategori{" "}
+        <select value={expenseFilter} onChange={e => { setExpenseFilter(e.target.value); setExpensePage(1); }} aria-label="Kategori biaya"
+          style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "8px", fontSize: 12 }}>
+          {QUICK_FILTERS.map(f => <option key={f} value={f}>{f === "Semua" ? "Semua kategori" : f}</option>)}
+        </select>
+      </label>}
+      <label style={{ color: cs.muted, fontSize: 11 }}>Periode{" "}
+        <select value={MONTH_QUICK.find(m => expenseDateFrom === m.from && expenseDateTo === m.to)?.from || (dayMode ? "day" : "custom")}
+          onChange={e => { const month = MONTH_QUICK.find(m => m.from === e.target.value); if (month) { setExpenseDateFrom(month.from); setExpenseDateTo(month.to); setExpensePage(1); } else if (e.target.value === "day") goDay(TODAY); else { setExpenseDateFrom(""); setExpenseDateTo(""); setExpensePage(1); } }}
+          aria-label="Pilih periode" style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "8px", fontSize: 12 }}>
+          <option value="custom">{expenseDateFrom || expenseDateTo ? "Rentang / semua tanggal" : "Semua tanggal"}</option>
+          <option value="day">Per hari</option>
+          {MONTH_QUICK.map(m => <option key={m.from} value={m.from}>{m.label}</option>)}
+        </select>
+      </label>
+      {dayMode && <>
+        <button onClick={() => goDay(shiftDay(expenseDateFrom, -1))} aria-label="Hari sebelumnya" style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "7px 10px", cursor: "pointer" }}>‹</button>
+        <input type="date" aria-label="Tanggal biaya" value={expenseDateFrom} onChange={e => { if (e.target.value) goDay(e.target.value); }} style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "7px", fontSize: 12 }} />
+        <button onClick={() => goDay(shiftDay(expenseDateFrom, 1))} aria-label="Hari berikutnya" style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "7px 10px", cursor: "pointer" }}>›</button>
+        <button onClick={() => goDay(TODAY)} style={{ background: "transparent", border: 0, color: cs.accent, cursor: "pointer", fontSize: 12 }}>Hari ini</button>
+      </>}
+      <details style={{ color: cs.muted, fontSize: 12 }}><summary style={{ cursor: "pointer" }}>Rentang tanggal</summary>
+        <div style={{ display: "flex", gap: 5, flexWrap: "wrap", paddingTop: 6 }}>
+          <input type="date" aria-label="Tanggal mulai" value={expenseDateFrom} onChange={e => { setExpenseDateFrom(e.target.value); setExpensePage(1); }} style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "7px", fontSize: 12 }} />
+          <input type="date" aria-label="Tanggal akhir" value={expenseDateTo} onChange={e => { setExpenseDateTo(e.target.value); setExpensePage(1); }} style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "7px", fontSize: 12 }} />
+        </div>
+      </details>
+      <label style={{ color: cs.muted, fontSize: 11 }}>Urutkan halaman{" "}<select value={expenseSort} onChange={e => setExpenseSort(e.target.value)} style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "8px", fontSize: 12 }}>
+        <option value="date_desc">Tanggal terbaru</option><option value="date_asc">Tanggal terlama</option><option value="amount_desc">Nominal terbesar</option><option value="amount_asc">Nominal terkecil</option><option value="name_asc">Kategori / nama A–Z</option>
+      </select></label>
+      <button onClick={() => { setExpenseSearch(""); setExpenseFilter("Semua"); setExpenseDateFrom(""); setExpenseDateTo(""); setExpenseSort("date_desc"); setExpensePage(1); }} style={{ background: "transparent", border: 0, color: cs.muted, cursor: "pointer", fontSize: 12 }}>Reset</button>
     </div>
 
     {/* Ringkasan audit dibuat ringkas agar tidak menenggelamkan filter dan transaksi. */}
@@ -1063,45 +1032,9 @@ return (
       </section>
     )}
 
-    {/* Search + date range + sorting */}
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-      <input value={expenseSearch} onChange={e => { setExpenseSearch(e.target.value); setExpensePage(1); }}
-        placeholder="🔍 Cari keterangan / nama..."
-        style={{
-          flex: 1, minWidth: 140, background: cs.card, border: "1px solid " + cs.border, borderRadius: 8,
-          color: cs.text, padding: "8px 12px", fontSize: 13
-        }} />
-      <input type="date" value={expenseDateFrom} onChange={e => { setExpenseDateFrom(e.target.value); setExpensePage(1); }}
-        style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "7px 10px", fontSize: 12 }} />
-      <span style={{ color: cs.muted, fontSize: 12 }}>—</span>
-      <input type="date" value={expenseDateTo} onChange={e => { setExpenseDateTo(e.target.value); setExpensePage(1); }}
-        style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "7px 10px", fontSize: 12 }} />
-      <label style={{ display: "flex", alignItems: "center", gap: 6, color: cs.muted, fontSize: 11 }}>
-        Urutkan halaman
-        <select value={expenseSort} onChange={e => setExpenseSort(e.target.value)}
-          style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "7px 9px", fontSize: 12 }}>
-          <option value="date_desc">Tanggal terbaru</option>
-          <option value="date_asc">Tanggal terlama</option>
-          <option value="amount_desc">Nominal terbesar</option>
-          <option value="amount_asc">Nominal terkecil</option>
-          <option value="name_asc">Kategori / nama A–Z</option>
-        </select>
-      </label>
-      {(expenseSearch || expenseDateFrom || expenseDateTo) && (
-        <button onClick={() => { setExpenseSearch(""); setExpenseDateFrom(""); setExpenseDateTo(""); setExpensePage(1); }}
-          style={{ background: "transparent", border: "1px solid " + cs.border, borderRadius: 8, color: cs.muted, padding: "7px 12px", fontSize: 12, cursor: "pointer" }}>
-          ✕ Reset
-        </button>
-      )}
-    </div>
-
-    {/* Summary bar */}
-    <div style={{
-      background: cs.card, border: "1px solid " + cs.border, borderRadius: 12, padding: "12px 18px",
-      display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8
-    }}>
-      <span style={{ fontSize: 13, color: cs.muted }}>{totalFilteredCount} transaksi{workspaceV2 ? " · server-side" : ""}</span>
-      <span style={{ fontWeight: 700, fontSize: 16, color: cs.red }}>Total: Rp {grandTotal.toLocaleString("id-ID")}</span>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+      <div><div style={{ fontWeight: 800, fontSize: 16, color: cs.text }}>Daftar transaksi</div><div style={{ fontSize: 11, color: cs.muted }}>Cari, filter, dan tinjau pengeluaran.</div></div>
+      <div style={{ color: cs.muted, fontSize: 12 }}>{tabLabel} · {periodLabel}</div>
     </div>
 
     {/* Table */}
@@ -1121,7 +1054,7 @@ return (
           }}>
             <div style={{ minWidth: 80, fontSize: 11, color: cs.muted, fontFamily: "monospace" }}>{item.date || "-"}</div>
             <div style={{ flex: 1, minWidth: 120 }}>
-              <div style={{ fontWeight: 600, fontSize: 13, color: cs.text }}>{item.subcategory || "-"}</div>
+              <div style={{ display: "inline-block", fontWeight: 700, fontSize: 11, color: cs.accent, background: cs.accent + "18", borderRadius: 6, padding: "3px 8px", marginBottom: 4 }}>{item.subcategory || "-"}</div>
               {item.description && <div style={{ fontSize: 11, color: cs.muted }}>{item.description}</div>}
               {item.teknisi_name && <div style={{ fontSize: 11, color: cs.accent }}>👤 {item.teknisi_name}</div>}
               {item.item_name && <div style={{ fontSize: 11, color: cs.muted }}>📦 {item.item_name}{item.freon_type ? " (" + item.freon_type + ")" : ""}</div>}
@@ -1143,7 +1076,7 @@ return (
                 </div>
               )}
             </div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: cs.red, whiteSpace: "nowrap", textAlign: "right" }}>
+            <div style={{ fontWeight: 700, fontSize: 14, color: cs.text, whiteSpace: "nowrap", textAlign: "right" }}>
               Rp {Number(item.amount || 0).toLocaleString("id-ID")}
               {item.approval_status === "PENDING_APPROVAL" && (
                 <div style={{ fontSize: 9, fontWeight: 800, color: "#f59e0b", marginTop: 2 }}>⏳ MENUNGGU APPROVAL</div>
