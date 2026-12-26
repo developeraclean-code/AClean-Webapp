@@ -82,7 +82,7 @@ export default function CustomerFormModal({
     try {
       if (isEdit) {
         const dbUpd = {
-          name: form.name.trim(),
+          name: form.name.trim().toUpperCase(),
           phone: normalizePhone(form.phone),
           address: form.address || "",
           area: form.area || "",
@@ -92,7 +92,7 @@ export default function CustomerFormModal({
         const { error: cErr } = await updateCustomer(supabase, selectedCustomer.id, dbUpd);
         if (cErr) { showNotif("⚠️ Gagal simpan: " + cErr.message); return; }
 
-        const newName = form.name.trim();
+        const newName = form.name.trim().toUpperCase();
         const oldName = selectedCustomer.name;
         const newPhone = normalizePhone(form.phone);
         const oldPhone = (selectedCustomer.phone || "").trim();
@@ -131,7 +131,7 @@ export default function CustomerFormModal({
       } else {
         const today = getLocalDate();
         const dbCust = {
-          name: form.name.trim(),
+          name: form.name.trim().toUpperCase(),
           phone: normalizePhone(form.phone),
           address: form.address || "",
           area: form.area || "",
@@ -190,7 +190,7 @@ export default function CustomerFormModal({
                 <label style={lbl}>Nama Lengkap <span style={{ color: cs.red }}>*</span></label>
                 <input
                   value={form.name}
-                  onChange={e => { set("name", e.target.value); if (errors.name) setErrors(prev => ({ ...prev, name: "" })); }}
+                  onChange={e => { set("name", e.target.value.toUpperCase()); if (errors.name) setErrors(prev => ({ ...prev, name: "" })); }}
                   placeholder="Nama customer"
                   style={inp(errors.name)}
                 />
