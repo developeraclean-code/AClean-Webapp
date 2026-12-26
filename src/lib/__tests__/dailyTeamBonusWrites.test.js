@@ -32,3 +32,17 @@ describe('daily team bonus write',()=>{
   await expect(saveDailyTeamBonus({rpc},group,[],rules,bases,sources)).rejects.toThrow(/belum dapat dipastikan/);
  });
 });
+
+it('rechecks a selected current-price stock estimate before writing and rejects a changed price',async()=>{
+ let price=10000;
+ const rpc=vi.fn().mockResolvedValue({data:{id:'saved'},error:null});
+ const from=table=>({select(){return this},in(){return this},order(){return this},async range(){
+  return {data:table==='inventory_transactions'?[{id:'t',order_id:'B',inventory_code:'F',inventory_name:'Freon',qty:-1,type:'usage',unit_cost:null}]:table==='inventory'?[{code:'F',name:'Freon',purchase_price:price}]:[],error:null};
+ }});
+ const groupWithCost={...group,net:1520000,jobs:group.jobs.map(job=>job.id==='B'?{...job,cost:10000}:job)};
+ const currentBases={...bases,B:{...bases.B,materials_detail:JSON.stringify([{nama:'Freon',jumlah:1,category:'PART'}])}};
+ await saveDailyTeamBonus({from,rpc},groupWithCost,[],rules,currentBases,{A:'manual',B:'current'});
+ expect(rpc).toHaveBeenCalledTimes(1); price=20000;
+ await expect(saveDailyTeamBonus({from,rpc},groupWithCost,[],rules,currentBases,{A:'manual',B:'current'})).rejects.toThrow(/HPP berubah/);
+ expect(rpc).toHaveBeenCalledTimes(1);
+});

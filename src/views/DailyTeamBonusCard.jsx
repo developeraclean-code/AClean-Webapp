@@ -10,7 +10,7 @@ const STATUS = { PENDING: 'Dalam warranty', ELIGIBLE: 'Siap cair', PAID: 'Sudah 
 
 // Daily bonus amounts are a preview. Existing unpaid material bonuses can be
 // cancelled separately, with a reason, through the supplied guarded handler.
-export default function DailyTeamBonusCard({ group, bases, bonuses, categories, hpp, historical = { suggestions: {} }, canVoidMaterial = false, onVoidMaterial, onHppChange, renderJobReview, renderJobBonuses, onSaveDaily, canSaveDaily, savingDaily, savedDaily, policyEnabled = true }) {
+export default function DailyTeamBonusCard({ group, bases, bonuses, categories, hpp, hppOrigins = {}, historical = { suggestions: {} }, canVoidMaterial = false, onVoidMaterial, onHppChange, renderJobReview, renderJobBonuses, onSaveDaily, canSaveDaily, savingDaily, savedDaily, policyEnabled = true }) {
   const material = dailyTeamMaterialSummary(group, bases, bonuses, categories).filter(item => !renderJobBonuses || !item.saved);
   const policy = dailyTeamBonusPolicy(group);
   const conflicts = dailyTeamBonusConflicts(group, bonuses);
@@ -26,8 +26,9 @@ export default function DailyTeamBonusCard({ group, bases, bonuses, categories, 
   const [voidBusy, setVoidBusy] = useState(false);
   const [voidError, setVoidError] = useState('');
   const hppLabel = id => {
-    if (hpp[id] !== undefined && hpp[id] !== '') return `${money(hpp[id])} · diedit (simulasi)`;
+    if (hpp[id] !== undefined && hpp[id] !== '') return `${money(hpp[id])} · ${hppOrigins[id] === 'current' ? 'estimasi harga saat ini · dipilih' : 'diedit (simulasi)'}`;
     const suggestion = historical.suggestions?.[id];
+    if (suggestion?.reviewEstimate?.available) return `${money(suggestion.reviewEstimate.total)} · estimasi harga saat ini, perlu diperiksa`;
     return suggestion?.available ? `${money(suggestion.total)} · ${suggestion.kind === 'historical' ? 'HPP historis' : 'estimasi HPP kini'}` : 'belum tersedia';
   };
   return <article style={{ background: cs.card, border: `1px solid ${cs.border}`, borderRadius: 12, marginTop: 10, overflow: 'hidden' }}>
@@ -45,7 +46,14 @@ export default function DailyTeamBonusCard({ group, bases, bonuses, categories, 
           <p style={{color:cs.yellow}}>Hitungan sistem: {money(historical.suggestions[job.id].total)} · {historical.suggestions[job.id].kind === 'historical' ? 'biaya historis' : 'estimasi dari invoice × harga beli saat ini'}. Periksa sebelum digunakan.</p>
           {historical.suggestions[job.id].lines.map((line, index) => <div key={index}>{line.name} · {line.source} · {money(line.amount)}</div>)}
           <button onClick={() => onHppChange(job.id, String(historical.suggestions[job.id].total))} style={{marginTop:6,padding:'5px 8px',borderRadius:6,border:`1px solid ${cs.accent}`,background:cs.surface,color:cs.accent,cursor:'pointer'}}>Gunakan usulan untuk simulasi</button>
-        </div> : <p style={{ color: cs.muted, fontSize: 11 }}>{historical.error || historical.suggestions?.[job.id]?.reason || 'Biaya belum tersedia'}. Periksa sebelum mengisi; input ini tidak disimpan.</p>}
+        </div> : <div style={{ color: cs.muted, fontSize: 11 }}>
+          <p>{historical.error || historical.suggestions?.[job.id]?.reason || 'Biaya belum tersedia'}. Periksa sebelum mengisi; input ini tidak disimpan.</p>
+          {historical.suggestions?.[job.id]?.reviewEstimate ? <div>
+            <p style={{color:cs.yellow}}>Estimasi {money(historical.suggestions[job.id].reviewEstimate.total)} · berdasarkan harga beli saat ini, perlu diperiksa. Bukan HPP historis.</p>
+            {historical.suggestions[job.id].reviewEstimate.lines.map((line,index) => <div key={index}>{line.name} · {line.source} · {money(line.amount)}</div>)}
+            <button onClick={() => onHppChange(job.id, String(historical.suggestions[job.id].reviewEstimate.total), 'current')} style={{marginTop:6,padding:'5px 8px',borderRadius:6,border:`1px solid ${cs.accent}`,background:cs.surface,color:cs.accent,cursor:'pointer'}}>Gunakan estimasi untuk simulasi</button>
+          </div> : historical.suggestions?.[job.id]?.estimateReason && <p>{historical.suggestions[job.id].estimateReason}</p>}
+        </div>}
         <div style={{ marginTop: 6 }}><button onClick={() => { if (!editingHpp[job.id] && (hpp[job.id] === undefined || hpp[job.id] === '') && historical.suggestions?.[job.id]?.available) onHppChange(job.id, String(historical.suggestions[job.id].total)); setEditingHpp(previous => ({ ...previous, [job.id]: !previous[job.id] })); }} style={{padding:'5px 8px',borderRadius:6,border:`1px solid ${cs.border}`,background:cs.surface,color:cs.text,cursor:'pointer'}}>{editingHpp[job.id] ? 'Tutup edit' : 'Edit HPP'}</button></div>
         {editingHpp[job.id] && <label>Biaya material (Rp) <input aria-label={`HPP ${job.id}`} type="number" min="0" step="any" value={hpp[job.id] ?? ''} onChange={event => onHppChange(job.id, event.target.value)} style={{ width: 150, padding: 6, background: cs.surface, color: cs.text, border: `1px solid ${cs.border}`, borderRadius: 6 }} /></label>}
       </details>}

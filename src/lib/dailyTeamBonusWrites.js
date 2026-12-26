@@ -1,7 +1,7 @@
 import { dailyTeamBonusPolicy, dailyTeamBonusConflicts } from './dailyTeamBonusPolicy.js';
 import { loadBonusHppInventory, loadDailyHistoricalHppSources } from './bonusBillingReads.js';
 import { historicalHppSuggestion } from './dailyTeamHistoricalHpp.js';
-import { chooseDailyHppSuggestion, currentInvoiceHppSuggestion } from './dailyTeamHppSuggestion.js';
+import { chooseDailyHppSuggestion, currentInvoiceHppSuggestion, currentUsageHppSuggestion } from './dailyTeamHppSuggestion.js';
 
 export function dailyBonusPayload(group, bonuses, rules, bases, costSources) {
   if (dailyTeamBonusPolicy(group) !== 'daily' || group.issues?.length) throw new Error('Invoice dan HPP harus lengkap sebelum menyimpan bonus grup');
@@ -24,8 +24,11 @@ export async function saveDailyTeamBonus(db, group, bonuses, rules, bases, costS
     const [historical,inventory] = await Promise.all([loadDailyHistoricalHppSources(db,automatic),loadBonusHppInventory(db)]);
     for (const job of automatic) {
       const previous = historicalHppSuggestion({ jobId:job.id, transactions:historical.transactions.filter(row => row.order_id===job.id), expenses:historical.expenses.filter(row => row.order_id===job.id) });
-      const suggestion = chooseDailyHppSuggestion(previous,currentInvoiceHppSuggestion(bases[job.id],inventory));
-      if (!suggestion.available || suggestion.kind !== job.costSource || Math.abs(Number(suggestion.total)-job.cost)>0.005)
+      const current = currentInvoiceHppSuggestion(bases[job.id],inventory);
+      const usage = currentUsageHppSuggestion({jobId:job.id,transactions:historical.transactions.filter(row => row.order_id===job.id),expenses:historical.expenses.filter(row => row.order_id===job.id),inventory,invoiceEstimate:current});
+      const suggestion = chooseDailyHppSuggestion(previous,current,usage);
+      const verified = suggestion.available ? suggestion : suggestion.reviewEstimate;
+      if (!verified?.available || verified.kind !== job.costSource || Math.abs(Number(verified.total)-job.cost)>0.005)
         throw new Error('HPP berubah atau belum dapat diperiksa. Refresh dan periksa kembali sebelum menyimpan.');
     }
   }

@@ -22,7 +22,7 @@ const byIds = async (supabase, table, cols, field, ids) => {
 };
 
 export const loadBonusHppInventory = supabase => pages(() => supabase.from('inventory')
-  .select('name,purchase_price').order('code'), 'Harga beli material');
+  .select('code,name,purchase_price').order('code'), 'Harga beli material');
 
 // Baca peer di luar bulan yang dipilih juga. Kalau hanya memakai order bulan ini,
 // satu invoice lintas bulan bisa kembali dianggap milik satu job saja.

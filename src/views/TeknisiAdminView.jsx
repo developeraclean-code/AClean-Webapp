@@ -16,7 +16,7 @@ import { buildDailyTeamBonusPreview } from "../lib/dailyTeamBonus.js";
 import { scopedBonusInvoice, validateBonusBillingEntries } from "../lib/bonusBilling.js";
 import { loadBonusBillingContext, loadBonusHppInventory, loadDailyHistoricalHppSources } from "../lib/bonusBillingReads.js";
 import { historicalHppSuggestion } from "../lib/dailyTeamHistoricalHpp.js";
-import { chooseDailyHppSuggestion, currentInvoiceHppSuggestion } from "../lib/dailyTeamHppSuggestion.js";
+import { chooseDailyHppSuggestion, currentInvoiceHppSuggestion, currentUsageHppSuggestion } from "../lib/dailyTeamHppSuggestion.js";
 import { dailyTeamMaterialSummary } from "../lib/dailyTeamBonusMaterials.js";
 import { dailyTeamBonusPolicy } from "../lib/dailyTeamBonusPolicy.js";
 import { saveDailyTeamBonus } from "../lib/dailyTeamBonusWrites.js";
@@ -762,7 +762,8 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
       const suggestions = Object.fromEntries(periodOrders.map(order => {
         const historical = source ? historicalHppSuggestion({ jobId:order.id, transactions:source.transactions.filter(tx => tx.order_id === order.id), expenses:source.expenses.filter(expense => expense.order_id === order.id) }) : { available:false, blocksCurrentEstimate:true, reason:'Sumber historis tidak dapat dibaca' };
         const current = currentInvoiceHppSuggestion(periodBillingBases[order.id], inventory);
-        return [order.id, chooseDailyHppSuggestion(historical, current)];
+        const usage = source ? currentUsageHppSuggestion({jobId:order.id,transactions:source.transactions.filter(tx => tx.order_id === order.id),expenses:source.expenses.filter(expense => expense.order_id === order.id),inventory,invoiceEstimate:current}) : null;
+        return [order.id, chooseDailyHppSuggestion(historical, current, usage)];
       }));
       setDailyHistorical({ loading: false, suggestions, error: historicalResult.status === 'rejected' && inventoryResult.status === 'rejected' ? 'Sumber HPP tidak dapat dibaca' : '' });
     }).catch(error => { if (!cancelled) setDailyHistorical({ loading: false, suggestions: {}, error: error?.message || "Sumber HPP tidak dapat dibaca" }); });
@@ -771,6 +772,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
 
   // Review-only HPP inputs never write financial data and reset with the month.
   const [dailyReviewHpp, setDailyReviewHpp] = useState({});
+  const [dailyHppOrigins, setDailyHppOrigins] = useState({});
   const [savingDailyKey, setSavingDailyKey] = useState(null);
   const [dailySaveReady, setDailySaveReady] = useState(false);
   useEffect(() => {
@@ -780,18 +782,25 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
     return () => { cancelled = true; };
   }, [subTab,supabase]);
   const savingDailyRef = useRef(false);
-  useEffect(() => { setDailyReviewHpp({}); }, [bonusMonth]);
+  useEffect(() => { setDailyReviewHpp({}); setDailyHppOrigins({}); }, [bonusMonth]);
   const dailyPreview = useMemo(() => dailyRules ? buildDailyTeamBonusPreview({
     orders: periodOrders, bases: periodBillingBases, invoices: periodInvMap, rules: dailyRules.rules,
     excludedOrderIds: bonuses.filter(bonus => bonus.bonus_type === 'dismissed').map(bonus => bonus.order_id),
     costForInvoice: ({ order }) => {
       const raw = dailyReviewHpp[order.id];
       const value = Number(raw);
-      if (raw !== undefined && raw !== '') return Number.isFinite(value) && value >= 0 ? { total: value, missing: [] } : { total:0, missing:[{reason:'HPP input tidak valid'}] };
+      if (raw !== undefined && raw !== '') {
+        if (!Number.isFinite(value) || value < 0) return { total:0, missing:[{reason:'HPP input tidak valid'}] };
+        if (dailyHppOrigins[order.id] === 'current') {
+          const reviewed = dailyHistorical.suggestions[order.id]?.reviewEstimate;
+          if (!reviewed?.available || Math.abs(Number(reviewed.total)-value)>0.005) return { total:0, missing:[{reason:'Estimasi HPP berubah; periksa kembali'}] };
+        }
+        return { total:value, missing:[] };
+      }
       const suggestion = dailyHistorical.suggestions[order.id];
       return suggestion?.available ? { total:suggestion.total, missing:[] } : { total:0, missing:[{ reason:'HPP belum tersedia' }] };
     },
-  }) : null, [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp, dailyRules, dailyHistorical, bonuses]);
+  }) : null, [periodOrders, periodBillingBases, periodInvMap, dailyReviewHpp, dailyHppOrigins, dailyRules, dailyHistorical, bonuses]);
 
   const handleDailyMaterialVoid = async (entry, reason) => {
     if (!bolehBayar || !entry?.id || !reason?.trim()) throw new Error('Akses atau alasan pembatalan tidak valid');
@@ -807,13 +816,13 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
     showConfirm?.({ message: `Simpan bonus omzet ${fmtRp(group.amount)} untuk ${group.members.join(', ')} pada ${fmtDate(group.date)}? HPP dan invoice harus sudah diperiksa. Bonus freon yang tercakup tidak ditambahkan.`, confirmText: 'Simpan Bonus Grup', onConfirm: async () => {
       if (savingDailyRef.current) return;
       savingDailyRef.current = true; setSavingDailyKey(group.key);
-      try { const sources = Object.fromEntries(group.jobs.map(job => [job.id, dailyReviewHpp[job.id] !== undefined && dailyReviewHpp[job.id] !== '' ? 'manual' : dailyHistorical.suggestions[job.id]?.kind])); const result = await saveDailyTeamBonus(supabase, group, bonuses, dailyRules, periodBillingBases, sources); await loadBonuses(); showNotif?.(result.replayed ? 'Bonus grup sudah tercatat; rekap dimuat ulang.' : 'Bonus grup tersimpan. Periksa statusnya di rekap.'); }
+      try { const sources = Object.fromEntries(group.jobs.map(job => [job.id, dailyReviewHpp[job.id] !== undefined && dailyReviewHpp[job.id] !== '' ? (dailyHppOrigins[job.id] || 'manual') : dailyHistorical.suggestions[job.id]?.kind])); const result = await saveDailyTeamBonus(supabase, group, bonuses, dailyRules, periodBillingBases, sources); await loadBonuses(); showNotif?.(result.replayed ? 'Bonus grup sudah tercatat; rekap dimuat ulang.' : 'Bonus grup tersimpan. Periksa statusnya di rekap.'); }
       catch (error) { showNotif?.(error.message); await loadBonuses(); }
       finally { savingDailyRef.current = false; setSavingDailyKey(null); }
     }});
   };
   const savedForGroup = group => bonuses.find(b => b.bonus_type === 'daily_team' && b.order_date === group.date && (b.status !== 'VOID' || b.paid_at != null) && JSON.stringify([group.date,...(b.team_members || []).map(n=>String(n).trim().toLocaleLowerCase('id-ID')).sort((a,b)=>a.localeCompare(b,'id-ID'))]) === group.key);
-  const renderDailyGroup = group => <DailyTeamBonusCard key={group.key} group={group} bases={periodBillingBases} bonuses={bonuses} categories={bonusCategories} hpp={dailyReviewHpp} historical={dailyHistorical} canVoidMaterial={bolehBayar} onVoidMaterial={handleDailyMaterialVoid} onHppChange={(id, value) => setDailyReviewHpp(previous => ({ ...previous, [id]: value }))} renderJobReview={id => { const order = ordersNoBonus.find(item => item.id === id); return order ? renderOrderBonusReview(order, dailySaveReady && (Boolean(savedForGroup(group)) || dailyTeamBonusPolicy(group) !== 'material')) : null; }} renderJobBonuses={id => filteredBonuses.filter(bonus => bonus.order_id === id).map(renderSavedBonus)} savedDaily={savedForGroup(group)} canSaveDaily={dailySaveReady && bolehEditBonus && !loadingBonus && !bonusLoadError} savingDaily={savingDailyKey === group.key} policyEnabled={dailySaveReady} onSaveDaily={handleSaveDaily} />;
+  const renderDailyGroup = group => <DailyTeamBonusCard key={group.key} group={group} bases={periodBillingBases} bonuses={bonuses} categories={bonusCategories} hpp={dailyReviewHpp} hppOrigins={dailyHppOrigins} historical={dailyHistorical} canVoidMaterial={bolehBayar} onVoidMaterial={handleDailyMaterialVoid} onHppChange={(id, value, origin) => { setDailyReviewHpp(previous => ({ ...previous, [id]: value })); setDailyHppOrigins(previous => ({ ...previous, [id]: origin || null })); }} renderJobReview={id => { const order = ordersNoBonus.find(item => item.id === id); return order ? renderOrderBonusReview(order, dailySaveReady && (Boolean(savedForGroup(group)) || dailyTeamBonusPolicy(group) !== 'material')) : null; }} renderJobBonuses={id => filteredBonuses.filter(bonus => bonus.order_id === id).map(renderSavedBonus)} savedDaily={savedForGroup(group)} canSaveDaily={dailySaveReady && bolehEditBonus && !loadingBonus && !bonusLoadError} savingDaily={savingDailyKey === group.key} policyEnabled={dailySaveReady} onSaveDaily={handleSaveDaily} />;
 
   // Rekap bulanan siap-cetak (dibangun dari data yang sama dengan tab Komisi).
   const bonusRekap = useMemo(() => buildBonusRekap({

@@ -21,3 +21,12 @@ describe('daily team bonus card',()=>{
   expect(html).toContain('Bonus freon sudah tercatat'); expect(html).toContain('disabled');
  });
 });
+
+it('shows the current-price alternative as review only, without presenting it as historic cost',()=>{
+ const estimate={available:true,kind:'current',total:662000,lines:[{name:'Pipa',qty:6,source:'6 × harga beli saat ini',amount:570000}]};
+ const html=render({historical:{suggestions:{J:{available:false,reason:'HPP historis belum lengkap',reviewEstimate:estimate}}}});
+ expect(html).toContain('HPP historis belum lengkap');
+ expect(html).toContain('Rp 662.000');
+ expect(html).toContain('berdasarkan harga beli saat ini, perlu diperiksa');
+ expect(html).toContain('Gunakan estimasi untuk simulasi');
+});
