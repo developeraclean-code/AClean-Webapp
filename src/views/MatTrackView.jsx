@@ -1681,7 +1681,7 @@ return (
         if (!["Semua", "Freon", "Pipa", "Kabel"].includes(matTrackFilter) && item.code !== matTrackFilter) return false;
         if (q0 && !(item.name || "").toLowerCase().includes(q0) && !(item.code || "").toLowerCase().includes(q0)) return false;
         return true;
-      });
+      }).sort((a, b) => (a.name || "").localeCompare(b.name || "", "id", { numeric: true, sensitivity: "base" }));
       if (shownItems.length === 0) return (
         <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: 28, textAlign: "center", color: cs.muted, fontSize: 13 }}>
           Tidak ada material untuk filter ini.
