@@ -113,7 +113,7 @@ export default function ProjectFinanceView() {
       </div>
       <div style={S.note}>Keuangan <b>terpisah penuh</b> dari bisnis utama. Estimasi profit dari RAB; aktual profit dihitung saat SELESAI.</div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 16 }}>
+      <div className="project-summary-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 16 }}>
         <Big><L>Nilai Kontrak</L><V>{fmtRp(p.nilai)}</V></Big>
         <Big><L>DP / Diterima</L><V color="green">{fmtRp(k.dpTotal)}</V><D>sisa tagihan {fmtRp(k.sisaTagihan)}</D></Big>
         <Big><L>Estimasi Profit (RAB)</L><V color="yellow">{fmtRp(k.estProfit)}</V><D>RAB {fmtRp(p.rab)}</D></Big>
@@ -124,7 +124,7 @@ export default function ProjectFinanceView() {
         )}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+      <div className="project-detail-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
         <div style={S.card}>
           <div style={S.between}>
             <L>DP / Pembayaran Diterima</L>

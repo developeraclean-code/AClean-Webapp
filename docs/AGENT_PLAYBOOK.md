@@ -181,6 +181,8 @@ di satu jalur WAJIB dicerminkan di jalur satunya, lalu tes KEDUA jalur.
 | Edit unit laporan hanya di SATU kolom (`units` atau `units_json`) | `service_reports` simpan unit di DUA kolom: `units` (jsonb, dibaca UI — `r.units` di LaporanDetailModal/LaporanTimView) & `units_json` (text, dibaca autolog `api/_handlers/portal.js:965`). Update satu saja → UI tampil unit basi ATAU autolog nge-log unit salah. Insiden nyata (14 Agu 2026): reconcile install Waskito cuma update `units_json`, UI tetap tampil 4 unit lama pasca-refresh. Update KEDUANYA dgn nilai identik |
 | Tulis Ulang laporan memakai mutation key lama `report-submit:<id>` | RPC `submit_service_report_atomic` menganggap key lama sebagai replay dan mengembalikan sukses tanpa menyimpan koreksi. Pertahankan ID laporan untuk invariant satu laporan/job, tetapi beri key baru per aksi revisi (`:revision:<uuid>`); verifikasi `replayed=false` dan baca ulang `units`/`units_json` serta `materials_used`/`materials_json` (uji rollback migrasi 201, 10 Okt 2026). |
 
+- Default prop array/object yang masuk dependensi hook harus stabil (konstanta modul atau memo). Audit UI 27 Desember 2026: `GajiTab` dari Finance memakai default `bonusCategories=[]`, membuat callback load berubah setiap render dan pembacaan bonus berulang; gunakan konstanta kosong stabil.
+
 ## Fase Akhir — Destilasi Pelajaran (loop self-learning)
 
 Playbook ini hanya sepintar pelajaran terakhir yang masuk. Di AKHIR tugas, kalau sesi ini

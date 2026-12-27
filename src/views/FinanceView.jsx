@@ -684,7 +684,7 @@ export default function FinanceView({ currentUser, ordersData, invoicesData, exp
   }, [invoicesData, filteredOrders]);
 
   return (
-    <div style={{ color: cs.text, fontFamily: "system-ui,-apple-system,sans-serif" }}>
+    <div className="workspace-finance" style={{ color: cs.text, fontFamily: "system-ui,-apple-system,sans-serif" }}>
       {/* Header greeting */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 8 }}>
         <div>

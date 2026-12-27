@@ -403,10 +403,10 @@ const ensureMaintPrices = async (clientId, fresh = false) => {
 
 // Toggle tampilan — dipakai di mode rekap & detail
 const _viewToggle = (
-  <div style={{ display: "flex", gap: 6, background: cs.surface, border: "1px solid " + cs.border, borderRadius: 12, padding: 4, width: "fit-content" }}>
+  <div style={{ display: "flex", gap: 6, background: cs.surface, border: "1px solid " + cs.border, borderRadius: 12, padding: 4, width: isMobile ? "100%" : "fit-content", maxWidth: "100%" }}>
     {[["detail", "📋 Detail Laporan"], ["rekap", "📊 Rekap Harian"]].map(([m, lbl]) => (
       <button key={m} onClick={() => setLapViewMode(m)}
-        style={{ padding: "7px 15px", borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700,
+        style={{ padding: isMobile ? "9px 8px" : "7px 15px", flex: isMobile ? 1 : undefined, minWidth: 0, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700,
           background: lapViewMode === m ? cs.accent : "transparent",
           color: lapViewMode === m ? "#fff" : cs.muted }}>
         {lbl}
@@ -623,6 +623,14 @@ const totalReportCount = serverReportTotal ?? filtered.length;
 const totPgL = Math.ceil(totalReportCount / LAP_PAGE_SIZE) || 1;
 const curPgL = Math.min(laporanPage, totPgL);
 const pageLap = serverReportPage || filtered.slice((curPgL - 1) * LAP_PAGE_SIZE, curPgL * LAP_PAGE_SIZE);
+
+const filterLabelStyle = { display: "grid", gap: 6, minWidth: 0, fontSize: 11, fontWeight: 600, color: cs.muted };
+const filterControlStyle = { width: "100%", minWidth: 0, minHeight: 42, boxSizing: "border-box", background: cs.surface, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "9px 12px", fontSize: 13, colorScheme: "dark" };
+const teamFilterOptions = [...new Set([
+  ...laporanReports.flatMap(reportTeamNames),
+  ...(serverReportPage || []).flatMap(reportTeamNames),
+  laporanTeamFilter === "Semua" ? "" : laporanTeamFilter,
+].filter(Boolean))].sort((a, b) => a.localeCompare(b, "id"));
 
 // Pembangun detail invoice dari laporan (jalur VERIFY) — SATU sumber untuk approve (verifyLaporan)
 // DAN badge estimasi total di kartu laporan (hindari drift). Murni: hanya komputasi, tanpa efek samping.
@@ -1125,156 +1133,85 @@ return (
           {!isTeknisiOrHelper ? "Verifikasi laporan, cek riwayat edit, tandai sesuai atau minta revisi" : ""}
         </div>
       </div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {[["SUBMITTED", cs.accent, "Baru"], ["VERIFIED", cs.green, "Verified"], ["REVISION", cs.yellow, "Revisi"], ["REJECTED", cs.red, "Ditolak"]].map(([s, col, lbl]) => (
-          <span key={s} style={{ fontSize: 11, padding: "5px 11px", borderRadius: 99, background: col + "18", color: col, border: "1px solid " + col + "33", fontWeight: 700 }}>
-            {Number(serverStatusCounts?.[s] ?? laporanReports.filter(r => (r.status || "").toUpperCase() === s).length)} {lbl}
-          </span>
-        ))}
+    </div>
+    <section aria-label="Ringkasan laporan" style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+      <div style={{ flex: "1 1 180px", background: cs.accent + "18", border: "1px solid " + cs.accent + "44", borderRadius: 14, padding: "16px 18px" }}>
+        <div style={{ fontSize: 12, color: cs.muted }}>Laporan sesuai filter</div>
+        <div style={{ fontSize: 26, fontWeight: 800, color: cs.text, margin: "5px 0" }}>{serverPageLoading ? "—" : totalReportCount}</div>
+        <div style={{ fontSize: 11, color: cs.muted }}>Urutan laporan terbaru</div>
       </div>
-    </div>
-    {/* Filters: date + service + status + tim */}
-    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-      {/* Date filter — tambah Hari Ini */}
-      {[["Semua", "📋"], ["Hari Ini", "🔴"], ["Minggu Ini", "📅"], ["Bulan Ini", "📅"]].map(([f, ic]) => (
-        <button key={f} onClick={() => { setLaporanDateFilter(f); setLaporanPage(1); }}
-          style={{
-            padding: "5px 12px", borderRadius: 99, fontSize: 12, cursor: "pointer",
-            border: "1px solid " + (laporanDateFilter === f ? cs.accent : cs.border),
-            background: laporanDateFilter === f ? cs.accent + "22" : cs.surface,
-            color: laporanDateFilter === f ? cs.accent : cs.muted,
-            fontWeight: laporanDateFilter === f ? 700 : 400
-          }}>
-          {ic} {f}
-        </button>
-      ))}
-      <span style={{ width: 1, height: 16, background: cs.border }} />
-      {["Semua", "Cleaning", "Install", "Repair", "Complain", "Survey"].map(f => (
-        <button key={f} onClick={() => { setLaporanSvcFilter(f); setLaporanPage(1); }}
-          style={{
-            padding: "5px 12px", borderRadius: 99, fontSize: 12, cursor: "pointer",
-            border: "1px solid " + (laporanSvcFilter === f ? cs.accent : cs.border),
-            background: laporanSvcFilter === f ? cs.accent + "22" : cs.surface,
-            color: laporanSvcFilter === f ? cs.accent : cs.muted,
-            fontWeight: laporanSvcFilter === f ? 700 : 400
-          }}>
-          {f}
-        </button>
-      ))}
-      <span style={{ width: 1, height: 16, background: cs.border }} />
-      {[["Semua","Semua",cs.muted], ["BELUM_VERIFIED","⏳ Belum Verified",cs.yellow], ["SUBMITTED","Baru",cs.accent], ["VERIFIED","Verified",cs.green], ["REVISION","Revisi",cs.yellow], ["REJECTED","Ditolak",cs.red]].map(([f, lbl, col]) => (
-        <button key={f} onClick={() => { setLaporanStatusFilter(f); setLaporanPage(1); }}
-          style={{
-            padding: "5px 12px", borderRadius: 99, fontSize: 12, cursor: "pointer",
-            border: "1px solid " + (laporanStatusFilter === f ? col : cs.border),
-            background: laporanStatusFilter === f ? col + "22" : cs.surface,
-            color: laporanStatusFilter === f ? col : cs.muted,
-            fontWeight: laporanStatusFilter === f ? 700 : 400
-          }}>
-          {lbl}
-        </button>
-      ))}
-      <span style={{ width: 1, height: 16, background: cs.border }} />
-      {/* Filter per tim/teknisi */}
-      {["Semua", ...[...new Set(laporanReports.flatMap(reportTeamNames).filter(Boolean))].sort()].map(f => (
-        <button key={f} onClick={() => { setLaporanTeamFilter(f); setLaporanPage(1); }}
-          style={{
-            padding: "5px 12px", borderRadius: 99, fontSize: 12, cursor: "pointer",
-            border: "1px solid " + (laporanTeamFilter === f ? cs.green : cs.border),
-            background: laporanTeamFilter === f ? cs.green + "22" : cs.surface,
-            color: laporanTeamFilter === f ? cs.green : cs.muted,
-            fontWeight: laporanTeamFilter === f ? 700 : 400,
-            display: "flex", alignItems: "center", gap: 4
-          }}>
-          {f !== "Semua" && (
-            <span style={{
-              width: 8, height: 8, borderRadius: "50%",
-              background: techColors?.[f] || cs.accent, display: "inline-block"
-            }} />
-          )}
-          {f === "Semua" ? "👥 Semua Tim" : f}
-        </button>
-      ))}
-    </div>
-    {/* Search */}
-    <div style={{ position: "relative" }}>
-      <span style={{ position: "absolute", left: 13, top: "50%", transform: "translateY(-50%)", color: cs.muted, fontSize: 14, pointerEvents: "none" }}>🔍</span>
-      <input id="searchLaporan" value={searchLaporan} onChange={e => { setSearchLaporan(e.target.value); setLaporanPage(1); }}
-        placeholder="Cari nama teknisi, customer, ID job, atau layanan..."
-        style={{ width: "100%", background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: "10px 14px 10px 38px", color: cs.text, fontSize: 13, boxSizing: "border-box" }} />
-      {searchLaporan && <button onClick={() => { setSearchLaporan(""); setLaporanPage(1); }} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: cs.muted, cursor: "pointer", fontSize: 16 }}>✕</button>}
-      {searchLaporan.trim().length >= 2 && (
-        <div style={{ fontSize: 11, color: cs.muted, marginTop: 5, paddingLeft: 4 }}>
-          {(searchLoading || serverPageLoading) ? "⏳ Mencari di seluruh arsip laporan…" : "🗂️ Pencarian server — seluruh arsip laporan"}
+      <div style={{ flex: "3 1 320px", minWidth: 0, background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: "16px 18px" }}>
+        <div style={{ fontSize: 12, color: cs.muted, marginBottom: 12 }}>Ringkasan status</div>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: 14 }}>
+          {[["SUBMITTED", cs.accent, "Baru"], ["VERIFIED", cs.green, "Terverifikasi"], ["REVISION", cs.yellow, "Perlu revisi"], ["REJECTED", cs.red, "Ditolak"]].map(([status, color, label]) => (
+            <div key={status}>
+              <div style={{ fontSize: 21, fontWeight: 800, color }}>{serverPageLoading ? "—" : Number(serverStatusCounts?.[status] ?? laporanReports.filter(r => (r.status || "").toUpperCase() === status).length)}</div>
+              <div style={{ fontSize: 11, color: cs.muted, marginTop: 3 }}>{label}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{ fontSize: 10, color: cs.muted, marginTop: 12 }}>{serverStatusCounts ? "Mengikuti periode, layanan, tim, dan pencarian; mencakup seluruh status." : "Berdasarkan data laporan yang sudah dimuat."}</div>
+      </div>
+    </section>
+    {/* Filter dikelompokkan seperti Biaya; nilai tetap memakai kontrak RPC yang sama. */}
+    <section aria-label="Filter laporan" style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: isMobile ? 14 : 18, display: "grid", gap: 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+        <div>
+          <div style={{ fontSize: 14, fontWeight: 800, color: cs.text }}>Cari & filter laporan</div>
+          <div style={{ fontSize: 11, color: cs.muted, marginTop: 3 }}>Persempit laporan menurut periode, layanan, status, dan tim.</div>
+        </div>
+        <button onClick={() => {
+          setSearchLaporan(""); setLaporanDateFilter("Semua"); setLaporanDateFrom(""); setLaporanDateTo("");
+          setLaporanSvcFilter("Semua"); setLaporanStatusFilter("Semua"); setLaporanTeamFilter("Semua"); setLaporanPage(1);
+        }} style={{ background: "transparent", border: "1px solid " + cs.border, color: cs.muted, borderRadius: 8, padding: "8px 12px", fontSize: 12, cursor: "pointer", flexShrink: 0 }}>Reset filter</button>
+      </div>
+      <label style={filterLabelStyle}>Pencarian
+          <input id="searchLaporan" type="search" value={searchLaporan} onChange={e => { setSearchLaporan(e.target.value); setLaporanPage(1); }}
+          placeholder="Cari customer, nama tim, ID job, atau layanan…" style={filterControlStyle} />
+      </label>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, alignItems: "end" }}>
+        <label style={filterLabelStyle}>Periode
+          <select aria-label="Periode" value={laporanDateFilter} onChange={e => {
+            setLaporanDateFilter(e.target.value);
+            if (e.target.value !== "Range") { setLaporanDateFrom(""); setLaporanDateTo(""); }
+            setLaporanPage(1);
+          }} style={filterControlStyle}>
+            <option value="Semua">Semua tanggal</option><option value="Hari Ini">Hari ini</option>
+            <option value="Minggu Ini">7 hari terakhir</option><option value="Bulan Ini">30 hari terakhir</option>
+            <option value="Range">Rentang tanggal</option>
+          </select>
+        </label>
+        <label style={filterLabelStyle}>Layanan
+          <select aria-label="Layanan" value={laporanSvcFilter} onChange={e => { setLaporanSvcFilter(e.target.value); setLaporanPage(1); }} style={filterControlStyle}>
+            {["Semua", "Cleaning", "Install", "Repair", "Complain", "Survey"].map(f => <option key={f} value={f}>{f === "Semua" ? "Semua layanan" : f}</option>)}
+          </select>
+        </label>
+        <label style={filterLabelStyle}>Status laporan
+          <select aria-label="Status laporan" value={laporanStatusFilter} onChange={e => { setLaporanStatusFilter(e.target.value); setLaporanPage(1); }} style={filterControlStyle}>
+            {[["Semua", "Semua status"], ["BELUM_VERIFIED", "Belum terverifikasi"], ["SUBMITTED", "Baru"], ["VERIFIED", "Terverifikasi"], ["REVISION", "Perlu revisi"], ["REJECTED", "Ditolak"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label style={filterLabelStyle}>Tim / teknisi
+          <select aria-label="Tim / teknisi" value={laporanTeamFilter} onChange={e => { setLaporanTeamFilter(e.target.value); setLaporanPage(1); }} style={filterControlStyle}>
+            <option value="Semua">Semua tim</option>
+            {teamFilterOptions.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+      </div>
+      {laporanDateFilter === "Range" && (
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: 12, borderTop: "1px solid " + cs.border, paddingTop: 14 }}>
+          <label style={filterLabelStyle}>Dari tanggal
+            <input type="date" value={laporanDateFrom} onChange={e => { setLaporanDateFrom(e.target.value); setLaporanPage(1); }} style={filterControlStyle} />
+          </label>
+          <label style={filterLabelStyle}>Sampai tanggal
+            <input type="date" value={laporanDateTo} onChange={e => { setLaporanDateTo(e.target.value); setLaporanPage(1); }} style={filterControlStyle} />
+          </label>
         </div>
       )}
-    </div>
-    {/* ── DATE RANGE PICKER ── */}
-    <div style={{
-      display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap",
-      background: cs.surface, border: "1px solid " + cs.border, borderRadius: 10, padding: "8px 12px"
-    }}>
-      <span style={{ fontSize: 11, fontWeight: 700, color: cs.muted, whiteSpace: "nowrap" }}>📅 Rentang Tanggal:</span>
-      {/* Input dari */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span style={{ fontSize: 11, color: cs.muted }}>Dari</span>
-        <input
-          type="date"
-          value={laporanDateFrom}
-          onChange={e => {
-            setLaporanDateFrom(e.target.value);
-            setLaporanDateFilter("Range");
-            setLaporanPage(1);
-          }}
-          style={{
-            background: cs.card, border: "1px solid " + cs.border, borderRadius: 7,
-            padding: "5px 9px", fontSize: 12, color: cs.text, cursor: "pointer",
-            colorScheme: "dark"
-          }}
-        />
-      </div>
-      <span style={{ fontSize: 12, color: cs.muted }}>–</span>
-      {/* Input sampai */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span style={{ fontSize: 11, color: cs.muted }}>Sampai</span>
-        <input
-          type="date"
-          value={laporanDateTo}
-          onChange={e => {
-            setLaporanDateTo(e.target.value);
-            setLaporanDateFilter("Range");
-            setLaporanPage(1);
-          }}
-          style={{
-            background: cs.card, border: "1px solid " + cs.border, borderRadius: 7,
-            padding: "5px 9px", fontSize: 12, color: cs.text, cursor: "pointer",
-            colorScheme: "dark"
-          }}
-        />
-      </div>
-      {/* Info hasil + tombol reset */}
-      {laporanDateFilter === "Range" && (laporanDateFrom || laporanDateTo) && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
-          <span style={{ fontSize: 11, color: cs.accent, fontWeight: 600 }}>
-            {totalReportCount} laporan
-          </span>
-          <button
-            onClick={() => {
-              setLaporanDateFrom("");
-              setLaporanDateTo("");
-              setLaporanDateFilter("Semua");
-              setLaporanPage(1);
-            }}
-            style={{
-              fontSize: 11, padding: "3px 10px", borderRadius: 99,
-              background: cs.red + "22", border: "1px solid " + cs.red + "44",
-              color: cs.red, cursor: "pointer", fontWeight: 600
-            }}>
-            ✕ Reset
-          </button>
-        </div>
-      )}
-    </div>
+      {searchLaporan.trim().length >= 2 && <div role="status" style={{ fontSize: 11, color: cs.muted }}>
+        {(searchLoading || serverPageLoading) ? "Mencari di seluruh arsip laporan…" : "Pencarian mencakup seluruh arsip laporan"}
+      </div>}
+    </section>
 
     {/* ── LAPORAN HARI INI — selalu tampil di atas ── */}
     {(() => {
@@ -1285,19 +1222,19 @@ return (
       if (todayReps.length === 0 && laporanDateFilter === "Semua") return null;
       if (laporanDateFilter !== "Semua") return null; // sudah difilter, tidak perlu card ini
       return (
-        <div style={{ background: cs.card, border: "2px solid " + cs.accent + "44", borderRadius: 14, padding: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+        <details style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: 14 }}>
+          <summary style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, cursor: "pointer" }}>
             <div style={{ fontWeight: 800, fontSize: 13, color: cs.accent }}>
-              🔴 Laporan Hari Ini — {new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}
+              Laporan hari ini — {new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}
             </div>
-            <div style={{ fontSize: 11, color: cs.muted }}>{todayReps.length} laporan</div>
-          </div>
+            <div style={{ fontSize: 11, color: cs.muted, flexShrink: 0 }}>{todayReps.length} laporan · Buka ⌄</div>
+          </summary>
           {todayReps.length === 0 ? (
             <div style={{ fontSize: 12, color: cs.muted, textAlign: "center", padding: "10px 0" }}>
               Belum ada laporan masuk hari ini
             </div>
           ) : (
-            <div style={{ display: "grid", gap: 7 }}>
+            <div style={{ display: "grid", gap: 7, marginTop: 14 }}>
               {todayReps
                 .sort((a, b) => (sMap[a.status] ? 0 : 1) - (sMap[b.status] ? 0 : 1))
                 .map(r => {
@@ -1355,16 +1292,20 @@ return (
               }
             </div>
           )}
-        </div>
+        </details>
       );
     })()}
 
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+      <div><div style={{ fontWeight: 800, fontSize: 16, color: cs.text }}>Daftar laporan</div><div style={{ fontSize: 11, color: cs.muted, marginTop: 3 }}>Tinjau detail pekerjaan dan tindak lanjuti laporan tim.</div></div>
+      <div role="status" style={{ fontSize: 11, color: cs.muted }}>{serverPageLoading ? "Memuat laporan…" : `${totalReportCount} laporan · Halaman ${curPgL} dari ${totPgL}`}</div>
+    </div>
     {/* List */}
     {serverPageError && <div style={{ color: cs.yellow, fontSize: 11 }}>⚠️ Pagination server belum tersedia — memakai data lokal: {serverPageError}</div>}
     {pageLap.length === 0
       ? <div style={{ background: cs.card, borderRadius: 14, padding: 40, textAlign: "center", color: cs.muted }}>{serverPageLoading ? "Memuat laporan…" : "Tidak ada laporan"}</div>
       : pageLap.map(r => (
-        <div key={r.id} style={{ background: cs.card, border: "1px solid " + (sMap[r.status] ? sMap[r.status][0] : cs.border) + "33", borderRadius: 12, padding: "14px 16px" }}>
+        <div key={r.id} style={{ background: cs.card, border: "1px solid " + (sMap[r.status] ? sMap[r.status][0] : cs.border) + "33", borderRadius: 12, padding: "14px 16px" }} data-testid="team-report-card">
           {/* Card header — responsive */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flex: 1, minWidth: 0 }}>

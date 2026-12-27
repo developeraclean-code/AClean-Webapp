@@ -66,14 +66,14 @@ export default function ProjectDashboard() {
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 16 }}>
+      <div className="project-summary-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 16 }}>
         <Card><Label>Project Aktif</Label><Val color="accent">{active.length}</Val><Delta>{held.length} hold · {db.projects.length} total</Delta></Card>
         {can.finance && <Card><Label>DP / Pembayaran Diterima</Label><Val>{fmtRp(dpTot)}</Val><Delta>dari {fmtRp(totNilai)} nilai kontrak</Delta></Card>}
         {can.finance && <Card><Label>Biaya Terealisasi</Label><Val color="red">{fmtRp(totBiaya)}</Val></Card>}
         {can.finance && <Card><Label>Proyeksi Profit</Label><Val color="green">{fmtRp(totProfit)}</Val><Delta>{rabMissing > 0 ? `⚠️ ${rabMissing} project belum isi RAB` : "estimasi + aktual"}</Delta></Card>}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+      <div className="project-detail-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
         <div style={S.card}>
           <Label>Progress Project</Label>
           {progressList.map((p) => {

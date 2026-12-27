@@ -1,3 +1,4 @@
+import { GroupedTabs } from "../components/WorkspaceUI.jsx";
 import { parseAraTraining, resolveAraBrain } from "../lib/araPolicy.js";
 import { memo, useEffect, useState } from "react";
 import { cs } from "../theme/cs.js";
@@ -480,28 +481,11 @@ function SettingsView({
       {currentUser?.role === "Owner" && (<>
 
         {/* ── Tab bar kategori ── */}
-        <div style={{
-          display: "flex", gap: 6, flexWrap: "wrap",
-          position: "sticky", top: 0, zIndex: 5,
-          background: cs.bg, padding: "4px 0 10px", marginBottom: 2,
-        }}>
-          {SETTINGS_TABS.map(t => {
-            const active = activeTab === t.id;
-            return (
-              <button key={t.id} onClick={() => setActiveTab(t.id)}
-                style={{
-                  background: active ? cs.accent + "18" : cs.surface,
-                  border: "1px solid " + (active ? cs.accent : cs.border),
-                  borderRadius: 99, padding: isMobile ? "7px 13px" : "8px 16px",
-                  cursor: "pointer", fontSize: isMobile ? 12 : 13,
-                  fontWeight: active ? 800 : 600, color: active ? cs.accent : cs.muted,
-                  transition: "all .15s", whiteSpace: "nowrap",
-                }}>
-                {t.icon} {t.label}
-              </button>
-            );
-          })}
-        </div>
+        <GroupedTabs label="Kategori pengaturan" value={activeTab} onChange={setActiveTab} groups={[
+          { label: "Perusahaan", items: SETTINGS_TABS.filter(item => item.id === "bisnis") },
+          { label: "Layanan & otomasi", items: SETTINGS_TABS.filter(item => ["ai", "otomasi"].includes(item.id)) },
+          { label: "Administrasi", items: SETTINGS_TABS.filter(item => ["sistem", "akses"].includes(item.id)) },
+        ]} />
 
         {/* ══ BISNIS ══════════════════════════════════════════════════════════ */}
         {activeTab === "bisnis" && (<>

@@ -1,3 +1,4 @@
+import { GroupedTabs } from "../components/WorkspaceUI.jsx";
 import { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { cs } from "../theme/cs.js";
 import { unitHealth, borosRanking, BOROS_LEVEL_GANTI, HEALTH_META } from "../lib/maintenanceHealth.js";
@@ -365,25 +366,12 @@ export default function MaintenanceView({
         );
         return (
           <>
-            <div style={{ display: "flex", gap: 6, margin: "14px 0", flexWrap: "wrap" }}>
-              {[
-                ["unit",      `📋 Unit (${units.length})`],
-                ["history",   "🕑 History"],
-                ["followup",  "🔧 Follow-up"],
-                ["manifest",  "📋 Manifest"],
-                ["contract",  "📝 Kontrak"],
-                ["workorder", "🔨 Work Order"],
-                ["svchistory","🧾 History Service"],
-                ["stats",     "📊 Statistik"],
-                ["price",     "💲 Harga"],
-                ["quotation", `📄 Quotasi (${clientQuotations.length})`],
-                ["invoice",   "🧾 Invoice B2B"],
-                ["link",      "🔗 Cek Link"],
-                ["portal",    "🔗 Portal & Akses"],
-              ].map(([k, l]) => (
-                <button key={k} onClick={() => setTab(k)} style={tab === k ? tabActive : tabBtn}>{l}</button>
-              ))}
-            </div>
+            <div style={{ margin: "14px 0" }}><GroupedTabs label="Bagian perusahaan maintenance" value={tab} onChange={setTab} groups={[
+              { label: "Operasional", items: [{ id: "unit", label: "Unit", count: units.length }, { id: "manifest", label: "Manifest" }, { id: "workorder", label: "Work Order" }, { id: "followup", label: "Follow-up" }] },
+              { label: "Riwayat & analisis", items: [{ id: "history", label: "History" }, { id: "svchistory", label: "History Service" }, { id: "stats", label: "Statistik" }] },
+              { label: "Kontrak & tagihan", items: [{ id: "contract", label: "Kontrak" }, { id: "price", label: "Harga" }, { id: "quotation", label: "Quotasi", count: clientQuotations.length }, { id: "invoice", label: "Invoice B2B" }] },
+              { label: "Akses & tautan", items: [{ id: "link", label: "Cek Link" }, { id: "portal", label: "Portal & Akses" }] },
+            ]} /></div>
             {tab === "unit"     && <UnitsTab focusCode={monitorFocus?.clientId === sel.id ? monitorFocus?.unitCode : ''} sel={sel} units={units} setUnits={setUnits} logs={logs} call={call} showNotif={showNotif} showConfirm={showConfirm} isOwner={isOwner} apiFetch={apiFetch} supabase={supabase} setOrdersData={setOrdersData} getLocalDate={getLocalDate} teknisiData={teknisiData} createOrderFn={createOrderFn} createTeamSplitFn={createTeamSplitFn} />}
             {tab === "history"  && <HistoryTab units={units} logs={logs} setLogs={setLogs} sel={sel} call={call} showNotif={showNotif} showConfirm={showConfirm} isOwner={isOwner} apiFetch={apiFetch} />}
             {tab === "followup" && <FollowupTab sel={sel} units={units} logs={logs} call={call} showNotif={showNotif} showConfirm={showConfirm} isOwner={isOwner} currentUser={currentUser} supabase={supabase} setOrdersData={setOrdersData} getLocalDate={getLocalDate} />}

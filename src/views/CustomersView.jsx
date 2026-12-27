@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import React, { memo } from "react";
 import { cs } from "../theme/cs.js";
 import { statusColor } from "../constants/status.js";
@@ -287,38 +288,12 @@ return (
 
     {!selectedCustomer && contactSection === "customer" ? (
       <div style={{ display: "grid", gap: 12 }}>
-        {/* Search */}
-        <div style={{ position: "relative" }}>
-          <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", fontSize: 14, color: cs.muted, pointerEvents: "none" }}>🔍</span>
-          <input id="searchCustomer" value={searchCustomer} onChange={e => { setSearchCustomer(smartSearchNormalize(e.target.value)); setCustomerPage(1); }}
-            placeholder="Cari nama, nomor telepon, area, atau alamat..."
-            style={{ width: "100%", background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: "10px 14px 10px 36px", color: cs.text, fontSize: 13, outline: "none", boxSizing: "border-box" }} />
-          {searchCustomer && (
-            <button onClick={() => setSearchCustomer("")}
-              style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: cs.muted, cursor: "pointer", fontSize: 18, lineHeight: 1 }}>×</button>
-          )}
-        </div>
-        {searchCustomer && (
-          <div style={{ fontSize: 12, color: cs.muted }}>
-            Ditemukan <b style={{ color: cs.accent }}>{filteredCusts.length}</b> customer
-            {searchCustLoading && <span style={{ color: cs.accent }}> · mencari di database…</span>}
-          </div>
-        )}
-
-        {/* ── Filter Tier Member ── */}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {[
-            { key: "all", label: "Semua", count: customerOnly.length },
-            { key: "gold", label: "🥇 Gold", count: customerOnly.filter(c => c.membership_tier === "gold").length },
-            { key: "platinum", label: "💎 Platinum", count: customerOnly.filter(c => c.membership_tier === "platinum").length },
-          ].map(f => (
-            <button key={f.key} onClick={() => { setTierFilter(f.key); setCustomerPage(1); }}
-              style={{ background: tierFilter === f.key ? cs.accent : cs.surface, border: "1px solid " + (tierFilter === f.key ? cs.accent : cs.border), color: tierFilter === f.key ? "#0a0f1e" : cs.muted, padding: "5px 14px", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
-              {f.label} <span style={{ opacity: .7 }}>({f.count})</span>
-            </button>
-          ))}
-        </div>
-
+        <FilterPanel title="Cari & filter customer" description="Customer tetap dikelompokkan berdasarkan nomor telepon dan lokasi."
+          onReset={() => { setSearchCustomer(""); setTierFilter("all"); setCustomerPage(1); }}>
+          <label className="workspace-select-field" style={{ flex: "2 1 260px" }}>Pencarian<input id="searchCustomer" type="search" value={searchCustomer} onChange={e => { setSearchCustomer(smartSearchNormalize(e.target.value)); setCustomerPage(1); }} placeholder="Cari nama, telepon, area, atau alamat…" /></label>
+          <label className="workspace-select-field">Keanggotaan<select aria-label="Keanggotaan customer" value={tierFilter} onChange={e => { setTierFilter(e.target.value); setCustomerPage(1); }}>{[["all", "Semua member"], ["gold", "Gold"], ["platinum", "Platinum"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <span role="status" style={{ color: cs.muted, fontSize: 11 }}>{filteredCusts.length} customer{searchCustLoading ? " · Mencari di database…" : ""}</span>
+        </FilterPanel>
         {/* ── Daftar customer card ── */}
         <div style={{ display: "grid", gap: 10 }}>
           {pageGroups.map((group, gi) => {
@@ -669,7 +644,7 @@ return (
         })()}
 
         {/* Tab switcher */}
-        <div style={{ display: "flex", gap: 2, background: cs.surface, borderRadius: 10, padding: 4, width: "fit-content" }}>
+        <div className="workspace-tabs" style={{ display: "flex", gap: 2, background: cs.surface, borderRadius: 10, padding: 4, width: "fit-content" }}>
           {[["history", "Riwayat Servis"], ["profile", "Detail Profil"]].map(([tab, label]) => (
             <button key={tab} onClick={() => setCustomerTab(tab)}
               style={{ padding: "8px 18px", borderRadius: 7, border: "none", background: customerTab === tab ? cs.accent : "transparent", color: customerTab === tab ? "#0a0f1e" : cs.muted, cursor: "pointer", fontSize: 12, fontWeight: 700, transition: "all .15s" }}>

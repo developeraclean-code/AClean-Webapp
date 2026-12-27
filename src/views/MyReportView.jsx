@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import { memo, useState } from "react";
 import { cs } from "../theme/cs.js";
 import { canOriginalReporterEdit, isFieldOrderAssigned, isFieldReportAssigned, isOldUnreportedFieldOrder, isReportableFieldOrder } from "../lib/fieldReportWorkflow.js";
@@ -5,6 +6,7 @@ import { findInstallItemForMaterial } from "../lib/laporanConstants.js";
 
 function MyReportView({ laporanReports, projectDailyReports, ordersData, invoicesData, currentUser, searchLaporan, setSearchLaporan, setSelectedLaporan, setEditLaporanMode, setModalLaporanDetail, setEditLaporanForm, setLaporanBarangItems, setEditRepairType, setEditGratisAlasan, setActiveEditUnitIdx, setEditPhotoMode, setEditLaporanFotos, setEditStockMats, setLaporanInstallItems, openLaporanModal, openBAPModal, bapEnabled, safeArr, TODAY, INSTALL_ITEMS, downloadServiceReportPDF }) {
 const [showOldJobs, setShowOldJobs] = useState(false);
+const [reportQueueFilter, setReportQueueFilter] = useState("Semua");
 const myName = currentUser?.name || "";
 const orderById = new Map(ordersData.map(order => [order.id, order]));
 // Get all submitted reports (service_reports → order biasa)
@@ -66,9 +68,9 @@ const matchingReps = myReps.filter(r =>
   (r.customer || "").toLowerCase().includes(searchLaporan.toLowerCase()) ||
   (r.job_id || "").toLowerCase().includes(searchLaporan.toLowerCase())
 );
-const filtReps = matchingReps.filter(r =>
+const filtReps = matchingReps.filter(r => (reportQueueFilter === "Semua" || r.status === reportQueueFilter) && (
   !isTeknisiOrHelper || showOldJobs || searchLaporan || !oldPendingIds.has(r.job_id)
-);
+));
 
 const sMap = { SUBMITTED: [cs.accent, "Submitted"], VERIFIED: [cs.green, "Terverifikasi"], REVISION: [cs.yellow, "Perlu Revisi"], REJECTED: [cs.red, "Ditolak"], PENDING: [cs.muted, "Belum Dibuat"] };
 const badge = (s) => {
@@ -79,7 +81,7 @@ const badge = (s) => {
 };
 
 return (
-  <div style={{ display: "grid", gap: 16 }}>
+  <div className="workspace-field-reports" style={{ display: "grid", gap: 16 }}>
     <div>
       <div style={{ fontWeight: 800, fontSize: 18, color: cs.text }}>Laporan Saya</div>
       <div style={{ fontSize: 12, color: cs.muted, marginTop: 3 }}>
@@ -119,6 +121,9 @@ return (
       {searchLaporan && <button onClick={() => setSearchLaporan("")} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: cs.muted, cursor: "pointer", fontSize: 20, lineHeight: 1 }}>x</button>}
     </div>
 
+    <FilterPanel title="Filter antrean laporan" onReset={() => { setReportQueueFilter("Semua"); setSearchLaporan(""); }}>
+      <label className="workspace-select-field">Status pekerjaan<select aria-label="Status laporan saya" value={reportQueueFilter} onChange={e => setReportQueueFilter(e.target.value)}>{[["Semua", "Semua yang ditampilkan"], ["PENDING", "Perlu diisi"], ["REVISION", "Perlu revisi"], ["SUBMITTED", "Sudah dikirim"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+    </FilterPanel>
     {/* List */}
     {filtReps.length === 0
       ? <div style={{ background: cs.card, borderRadius: 14, padding: 40, textAlign: "center", color: cs.muted }}>

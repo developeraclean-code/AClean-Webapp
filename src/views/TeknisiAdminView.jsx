@@ -1,3 +1,4 @@
+import { GroupedTabs } from "../components/WorkspaceUI.jsx";
 import { memo, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { cs } from "../theme/cs.js";
 import { useAppContext } from "../context/AppContext.js";
@@ -201,7 +202,7 @@ const slaData = teknisiData.filter(isActiveFieldEmployee).map(t => {
 return (
   <div style={{ display: "grid", gap: 16 }}>
     {/* Tab Navigation */}
-    <div style={{ display: "flex", gap: 8, borderBottom: "1px solid " + cs.border, paddingBottom: 0 }}>
+    <div className="workspace-tabs" style={{ display: "flex", gap: 8, borderBottom: "1px solid " + cs.border, paddingBottom: 0 }}>
       {[{ key: "tim", label: "👷 Tim & Performa" }, { key: "sla", label: "📊 SLA Tracking" }, { key: "gaji", label: "💰 Pengelolaan Gaji" }].map(tab => (
         <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{
           padding: "10px 20px", borderRadius: "10px 10px 0 0", cursor: "pointer", fontWeight: 700, fontSize: 13,
@@ -533,7 +534,10 @@ return (
 // ═══════════════════════════════════════════════════════════════
 // GAJI TAB — Payroll + Komisi Order
 // ═══════════════════════════════════════════════════════════════
-function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, currentUser, supabase, showNotif, showConfirm, addAgentLog, openWA, TODAY, bonusCategories = [], setBonusCategories, BONUS_LABELS = {}, BONUS_DEFAULTS = {} }) {
+// Stable defaults keep the Finance entry from reloading bonus data on every render.
+const EMPTY_BONUS_CATEGORIES = Object.freeze([]);
+
+function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, currentUser, supabase, showNotif, showConfirm, addAgentLog, openWA, TODAY, bonusCategories = EMPTY_BONUS_CATEGORIES, setBonusCategories, BONUS_LABELS = {}, BONUS_DEFAULTS = {} }) {
   const [subTab, setSubTab]         = useState("payroll"); // "payroll" | "komisi" | "rekap" | "setting"
   const [periodStart, setPeriodStart] = useState(() => getMondayOf(TODAY));
   const periodEnd = getSaturdayOf(periodStart);
@@ -1356,7 +1360,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
                             <input value={dismissForm.reason} onChange={e => setDismissForm(f => ({ ...f, reason: e.target.value }))}
                               placeholder="Alasan (wajib) — mis. pasang 1 unit / complain"
                               style={{ width: "100%", padding: "7px 9px", borderRadius: 6, border: "1px solid " + cs.border, background: cs.card, color: cs.text, fontSize: 12, boxSizing: "border-box", marginBottom: 8 }} />
-                            <div style={{ display: "flex", gap: 8 }}>
+                            <div className="workspace-tabs" style={{ display: "flex", gap: 8 }}>
                               <button disabled={!dismissForm.reason.trim()} onClick={() => handleDismissOrder(o)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.red, border: "none", color: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 700, opacity: dismissForm.reason.trim() ? 1 : 0.5 }}>Ya, Tidak Ada Bonus</button>
                               <button onClick={() => setDismissForm(null)} style={{ padding: "6px 14px", borderRadius: 7, background: cs.surface, border: "1px solid " + cs.border, color: cs.muted, cursor: "pointer", fontSize: 12 }}>Batal</button>
                             </div>
@@ -1479,16 +1483,11 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   return (
     <div style={{ display: "grid", gap: 16 }}>
       {/* Sub-tab */}
-      <div style={{ display: "flex", gap: 8 }}>
-        {[{ k: "payroll", l: "💵 Payroll Mingguan" }, { k: "komisi", l: "🎯 Komisi Order" }, { k: "rekap", l: "📄 Rekap & Cetak" }, ...(isOwner ? [{ k: "setting", l: "⚙️ Setting Bonus" }] : [])].map(s => (
-          <button key={s.k} onClick={() => setSubTab(s.k)} style={{
-            padding: "8px 18px", borderRadius: 8, cursor: "pointer", fontWeight: 700, fontSize: 13, border: "1px solid",
-            borderColor: subTab === s.k ? cs.accent : cs.border,
-            background: subTab === s.k ? cs.accent : cs.surface,
-            color: subTab === s.k ? "#fff" : cs.muted,
-          }}>{s.l}</button>
-        ))}
-      </div>
+      <GroupedTabs label="Bagian pengelolaan gaji" value={subTab} onChange={setSubTab} groups={[
+        { label: "Pembayaran tim", items: [{ id: "payroll", label: "Payroll Mingguan" }, { id: "komisi", label: "Komisi Order" }] },
+        { label: "Rekap", items: [{ id: "rekap", label: "Rekap & Cetak" }] },
+        ...(isOwner ? [{ label: "Konfigurasi", items: [{ id: "setting", label: "Setting Bonus" }] }] : []),
+      ]} />
 
       {/* ── PAYROLL ── */}
       {subTab === "payroll" && (() => {
@@ -1679,7 +1678,7 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
                     ))}
                   </div>
                   {/* Per role */}
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <div className="workspace-tabs" style={{ display: "flex", gap: 8 }}>
                     <div style={{ flex: 1, background: cs.card, borderRadius: 8, padding: "8px 12px" }}>
                       <div style={{ fontSize: 10, color: cs.muted, marginBottom: 2 }}>🔧 Teknisi ({teknisiRows.length})</div>
                       <div style={{ fontWeight: 700, fontSize: 13, color: cs.text }}>{fmtRp(teknisiRows.reduce((s,r)=>s+computeGross(r),0))}</div>
@@ -2715,13 +2714,13 @@ export function BonusInputForm({ orderRow, inv, billingBasis, saving = false, te
           <div style={{ fontSize: 12, color: "#fde68a", fontWeight: 700, marginBottom: 6 }}>
             ⚠️ {missingHppItems.length} material tanpa HPP dihitung Rp 0 → profit (Rp {fmt(profit)}) bisa TERLALU TINGGI. Yakin simpan bonus ini?
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="workspace-tabs" style={{ display: "flex", gap: 8 }}>
             <button onClick={doSave} disabled={!canSave} style={{ padding: "6px 14px", borderRadius: 6, background: "#f59e0b", border: "none", color: "#1a1a1a", cursor: "pointer", fontWeight: 800, fontSize: 12 }}>Ya, tetap simpan</button>
             <button onClick={() => setConfirmMissing(false)} style={{ padding: "6px 14px", borderRadius: 6, background: "transparent", border: "1px solid #a16207", color: "#fcd34d", cursor: "pointer", fontWeight: 700, fontSize: 12 }}>Batal, cek dulu</button>
           </div>
         </div>
       )}
-      <div style={{ display: "flex", gap: 8 }}>
+      <div className="workspace-tabs" style={{ display: "flex", gap: 8 }}>
         <button
           onClick={handleSubmit}
           disabled={!canSave}

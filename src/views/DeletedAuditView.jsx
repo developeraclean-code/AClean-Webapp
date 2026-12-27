@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import { memo, useState, useEffect, useCallback } from "react";
 import { cs } from "../theme/cs.js";
 
@@ -408,6 +409,7 @@ function DeletedAuditView({ supabase, currentUser, showNotif, setOrdersData, set
         </button>
       </div>
 
+      <FilterPanel title="Cari & filter audit" description="Tinjau riwayat sesuai tanggal dan jenis perubahan." onReset={resetFilters}>
       {/* Filters */}
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -461,6 +463,7 @@ function DeletedAuditView({ supabase, currentUser, showNotif, setOrdersData, set
           {filtered.length} entri ditemukan
         </span>
       </div>
+      </FilterPanel>
 
       {error && (
         <div style={{ background: C.red + "15", border: "1px solid " + C.red + "44", borderRadius: 10, padding: "12px 16px", color: C.red, fontSize: 12 }}>

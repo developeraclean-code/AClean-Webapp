@@ -76,7 +76,7 @@ export default function MyToolsView({ supabase, currentUser, showNotif, TODAY, t
   const totalHeld = held.reduce((s, m) => s + (Number(m.qty) || 0), 0);
 
   return (
-    <div style={{ maxWidth: 640, margin: "0 auto", padding: "0 4px", display: "grid", gap: 14 }}>
+    <div className="workspace-tools" style={{ maxWidth: 640, margin: "0 auto", padding: "0 4px", display: "grid", gap: 14 }}>
       <div>
         <div style={{ fontSize: 20, fontWeight: 800, color: cs.text }}>🧰 Alat Saya</div>
         <div style={{ fontSize: 13, color: cs.muted }}>{myName} · {TODAY}</div>

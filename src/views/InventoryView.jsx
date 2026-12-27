@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import { memo, useState, lazy, Suspense } from "react";
 import { cs } from "../theme/cs.js";
 import { displayStock } from "../lib/inventory.js";
@@ -75,14 +76,10 @@ function InventoryView({
           <button onClick={() => setModalStok(true)} style={{ background: "linear-gradient(135deg," + cs.accent + ",#3b82f6)", border: "none", color: "#0a0f1e", padding: "9px 18px", borderRadius: 9, cursor: "pointer", fontWeight: 700, fontSize: 13 }}>+ Tambah Material</button>
         )}
       </div>
-      <div style={{ position: "relative" }}>
-        <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", fontSize: 14, color: cs.muted, pointerEvents: "none" }}>🔍</span>
-        <input id="searchInventory" value={searchInventory} onChange={e => { setSearchInventory(e.target.value); setInventoryPage(1); }}
-          placeholder="Cari nama barang atau kode material..."
-          style={{ width: "100%", background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: "10px 14px 10px 36px", color: cs.text, fontSize: 13, outline: "none", boxSizing: "border-box" }} />
-        {searchInventory && <button onClick={() => { setSearchInventory(""); setInventoryPage(1); }} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: cs.muted, cursor: "pointer", fontSize: 18, lineHeight: 1 }}>×</button>}
-      </div>
-      <div style={{ fontSize: 12, color: cs.muted }}>{searchInventory ? <>Ditemukan <b style={{ color: cs.accent }}>{filteredInvt.length}</b> dari {inventoryData.length} item</> : <><b style={{ color: cs.accent }}>{inventoryData.length}</b> item total</>}</div>
+      <FilterPanel title="Cari inventori" description="Temukan stok material berdasarkan nama atau kode." onReset={() => { setSearchInventory(""); setInventoryPage(1); }}>
+        <label className="workspace-select-field">Pencarian<input id="searchInventory" type="search" value={searchInventory} onChange={e => { setSearchInventory(e.target.value); setInventoryPage(1); }} placeholder="Cari nama barang atau kode material…" /></label>
+        <span style={{ color: cs.muted, fontSize: 12 }}>{filteredInvt.length} dari {inventoryData.length} item</span>
+      </FilterPanel>
       <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, overflow: "hidden" }}>
         <table className="mobile-card-table mobile-inventory-table" style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>

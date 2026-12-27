@@ -117,7 +117,7 @@ export default function TeamGuidelinesView({ supabase, currentUser, showNotif, s
   };
 
   return (
-    <div style={{ maxWidth: 720, margin: "0 auto", padding: "0 4px" }}>
+    <div className="workspace-guidelines" style={{ maxWidth: 720, margin: "0 auto", padding: "0 4px" }}>
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontSize: 20, fontWeight: 800, color: cs.text }}>📋 Tata Tertib & Jobdesk</div>
         <div style={{ fontSize: 13, color: cs.muted, marginTop: 2 }}>

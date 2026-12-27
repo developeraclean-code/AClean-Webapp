@@ -682,7 +682,7 @@ const renderAuditExpense = (item, { canApprove = false, label = "" } = {}) => (
 );
 
 return (
-  <div style={{ display: "grid", gap: 16 }}>
+  <div className="workspace-expenses" style={{ display: "grid", gap: 16 }}>
     {/* Header */}
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
       <div style={{ fontWeight: 700, fontSize: 18, color: cs.text }}>💸 Biaya{isTrash ? " — Recycle Bin" : ""}</div>

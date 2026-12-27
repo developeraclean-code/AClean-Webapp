@@ -429,7 +429,7 @@ export default function WaGroupMonitorView({ currentUser, supabase, showNotif, s
       </div>
 
       {/* Tab bar */}
-      <div style={{ display: "flex", gap: 8, borderBottom: "1px solid " + cs.border, paddingBottom: 0 }}>
+      <div className="workspace-tabs" style={{ display: "flex", gap: 8, borderBottom: "1px solid " + cs.border, paddingBottom: 0 }}>
         {[
           { key: "personal", label: "Inbox", icon: "💬" },
           { key: "groups", label: "Daftar Grup", icon: "📋" },

@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import { memo, useState, useEffect } from "react";
 import { cs } from "../theme/cs.js";
 
@@ -415,7 +416,7 @@ function PriceListView({ priceListData, setPriceListData, priceListSvcTab, setPr
       </div>
 
       {/* Main Tab: Jasa/Material vs Unit AC */}
-      <div style={{ display: "flex", gap: 4, background: cs.card, borderRadius: 12, padding: 4, width: "fit-content", border: "1px solid " + cs.border }}>
+      <div className="workspace-tabs" style={{ display: "flex", gap: 4, background: cs.card, borderRadius: 12, padding: 4, width: "fit-content", border: "1px solid " + cs.border }}>
         {[{ key: "jasa", label: "🛠️ Jasa & Material" }, { key: "unit_ac", label: "🖥️ Unit AC" }].map(({ key, label }) => (
           <button key={key} onClick={() => setMainTab(key)}
             style={{
@@ -431,33 +432,10 @@ function PriceListView({ priceListData, setPriceListData, priceListSvcTab, setPr
 
       {/* ── TAB: Jasa & Material ── */}
       {mainTab === "jasa" && (<>
-        {/* Search */}
-        <div style={{ position: "relative" }}>
-          <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: cs.muted, fontSize: 14, pointerEvents: "none" }}>🔍</span>
-          <input value={searchPriceList} onChange={e => setSearchPriceList(e.target.value)}
-            placeholder="Cari nama layanan, tipe AC, kode..."
-            style={{ width: "100%", background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: "10px 14px 10px 36px", color: cs.text, fontSize: 13, boxSizing: "border-box" }} />
-          {searchPriceList && <button onClick={() => setSearchPriceList("")} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: cs.muted, cursor: "pointer", fontSize: 16 }}>✕</button>}
-        </div>
-
-        {/* Service tabs */}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {SVC_TABS.map(t => {
-            const col = svcColors[t] || cs.accent;
-            const cnt = t === "Semua" ? priceListData.length : priceListData.filter(r => r.service === t).length;
-            return (
-              <button key={t} onClick={() => setPriceListSvcTab(t)}
-                style={{
-                  padding: "6px 14px", borderRadius: 99, border: "1px solid " + (priceListSvcTab === t ? col : cs.border),
-                  background: priceListSvcTab === t ? col + "22" : cs.card, color: priceListSvcTab === t ? col : cs.muted,
-                  cursor: "pointer", fontSize: 12, fontWeight: priceListSvcTab === t ? 700 : 500
-                }}>
-                {t} ({cnt})
-              </button>
-            );
-          })}
-        </div>
-
+        <FilterPanel title="Cari & filter harga" description="Pilih layanan untuk meninjau harga yang berlaku." onReset={() => { setSearchPriceList(""); setPriceListSvcTab("Semua"); }}>
+          <label className="workspace-select-field" style={{ flex: "2 1 260px" }}>Pencarian<input type="search" aria-label="Cari harga layanan" value={searchPriceList} onChange={e => setSearchPriceList(e.target.value)} placeholder="Cari layanan, tipe AC, atau kode…" /></label>
+          <label className="workspace-select-field">Layanan<select aria-label="Layanan price list" value={priceListSvcTab} onChange={e => setPriceListSvcTab(e.target.value)}>{SVC_TABS.map(value => <option key={value} value={value}>{value === "Semua" ? "Semua layanan" : value} ({value === "Semua" ? priceListData.length : priceListData.filter(row => row.service === value).length})</option>)}</select></label>
+        </FilterPanel>
         {/* Table */}
         {filtered.length === 0 ? (
           <div style={{ background: cs.card, borderRadius: 14, padding: 40, textAlign: "center", color: cs.muted }}>

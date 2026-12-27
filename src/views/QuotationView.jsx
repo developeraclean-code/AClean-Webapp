@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { cs } from "../theme/cs.js";
 import { formatPhone } from "../lib/phone.js";
@@ -371,24 +372,10 @@ export default function QuotationView({
         );
       })()}
 
-      {/* Search */}
-      <input value={search} onChange={e => setSearch(e.target.value)}
-        placeholder="Cari customer, ID quotation, no HP..."
-        style={{ width: "100%", background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: "9px 14px", color: cs.text, fontSize: 13, boxSizing: "border-box" }} />
-
-      {/* Filter tabs */}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {FILTERS.map(f => (
-          <button key={f} onClick={() => setFilter(f)}
-            style={{ padding: "5px 14px", borderRadius: 20, fontSize: 12, fontWeight: filter === f ? 700 : 500, cursor: "pointer",
-              border: "1px solid " + (filter === f ? cs.accent : cs.border),
-              background: filter === f ? cs.accent + "22" : cs.card,
-              color: filter === f ? cs.accent : cs.muted }}>
-            {f} {counts[f] !== undefined ? `(${counts[f]})` : ""}
-          </button>
-        ))}
-      </div>
-
+      <FilterPanel title="Cari & filter penawaran" description="Temukan quotation menurut customer dan statusnya." onReset={() => { setSearch(""); setFilter("Semua"); }}>
+        <label className="workspace-select-field" style={{ flex: "2 1 260px" }}>Pencarian<input type="search" aria-label="Cari penawaran" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari customer, ID quotation, nomor telepon…" /></label>
+        <label className="workspace-select-field">Status penawaran<select aria-label="Status penawaran" value={filter} onChange={e => setFilter(e.target.value)}>{FILTERS.map(value => <option key={value} value={value}>{value === "Semua" ? "Semua status" : value}{counts[value] !== undefined ? ` (${counts[value]})` : ""}</option>)}</select></label>
+      </FilterPanel>
       {/* List */}
       {filtered.length === 0 ? (
         <div style={{ textAlign: "center", padding: 40, color: cs.muted, fontSize: 14 }}>

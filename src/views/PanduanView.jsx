@@ -292,7 +292,7 @@ export default function PanduanView() {
   const [tab, setTab] = useState("laporan");
 
   return (
-    <div style={{ maxWidth: 640, margin: "0 auto", padding: "0 4px" }}>
+    <div className="workspace-reference" style={{ maxWidth: 640, margin: "0 auto", padding: "0 4px" }}>
       <div style={{ marginBottom: 16 }}>
         <div style={{ fontSize: 20, fontWeight: 800, color: cs.text }}>📖 Panduan Teknisi &amp; Helper</div>
         <div style={{ fontSize: 13, color: cs.muted, marginTop: 2 }}>Baca sambil kerja kalau bingung — semua sesuai alur asli di app.</div>

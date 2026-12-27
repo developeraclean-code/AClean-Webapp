@@ -42,3 +42,14 @@
   .mobile-material-summary > div { min-width: 0; overflow-wrap: anywhere; }
   .mobile-material-photo { grid-template-columns: minmax(0, 1fr) !important; }
 }
+
+/* Harga beli mengikuti kartu inventori di layar ponsel. */
+@media(max-width:767px){
+.mobile-hpp-table td:nth-child(1)::before{content:'Material'}
+.mobile-hpp-table td:nth-child(2)::before{content:'Satuan'}
+.mobile-hpp-table td:nth-child(3)::before{content:'Kemasan'}
+.mobile-hpp-table td:nth-child(4)::before{content:'HPP / satuan'}
+.mobile-hpp-table td:nth-child(5)::before{content:'Umur harga'}
+.mobile-hpp-table td:nth-child(6)::before{content:'Sumber'}
+.mobile-hpp-table td:nth-child(7)::before{content:'Aksi'}
+}

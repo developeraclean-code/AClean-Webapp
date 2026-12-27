@@ -1,3 +1,4 @@
+import { SectionHeading } from "../components/WorkspaceUI.jsx";
 import { memo, useState, useEffect } from "react";
 import { cs } from "../theme/cs.js";
 import { useAppContext } from "../context/AppContext.js";
@@ -476,6 +477,8 @@ return (
       </div>
     </div>
 
+    <nav className="workspace-section-nav" aria-label="Bagian statistik"><a href="#reports-finance">Keuangan</a><a href="#reports-operational">Operasional</a><a href="#reports-ar">Piutang</a><a href="#reports-team">Performa tim</a></nav>
+    <SectionHeading id="reports-finance" title="Keuangan & operasional" description="Ringkasan mengikuti periode yang dipilih. Rincian piutang dan kinerja tim tersedia di bawah." />
     {/* ── SECTION 1 + 1b: P&L Summary — Owner & Finance ── */}
     {(currentUser?.role === "Owner" || currentUser?.role === "Finance") && (
       <>
@@ -565,6 +568,7 @@ return (
       </>
     )} {/* end P&L — Owner only */}
 
+    <SectionHeading id="reports-operational" title="Indikator operasional" />
     {/* ── SECTION 2: KPI Operasional ── */}
     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,1fr)" : "repeat(3,1fr)", gap: isMobile ? 10 : 12 }}>
       {[
@@ -581,6 +585,7 @@ return (
       ))}
     </div>
 
+    <SectionHeading id="reports-ar" title="Piutang & tindak lanjut" />
     {/* ── SECTION 3: Accounts Receivable ── */}
     <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: 20 }}>
       <div style={{ fontWeight: 800, color: cs.text, fontSize: 14, marginBottom: 14 }}>📥 Accounts Receivable (Piutang)</div>
@@ -618,6 +623,7 @@ return (
       )}
     </div>
 
+    <SectionHeading id="reports-team" title="Performa tim" />
     {/* ── SECTION 4: Performa Teknisi ── */}
     <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: 20 }}>
       <div style={{ fontWeight: 800, color: cs.text, fontSize: 14, marginBottom: 4 }}>👷 Performa Tim Teknisi</div>

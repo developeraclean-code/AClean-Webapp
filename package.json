@@ -25,7 +25,11 @@
     "r2:lifecycle": "node scripts/apply-r2-lifecycle.mjs",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev:ui": "vite --config preview/ui/vite.config.js",
+    "build:ui": "vite build --config preview/ui/vite.config.js",
+    "preview:ui": "vite preview --config preview/ui/vite.config.js",
+    "test:ui-preview": "node scripts/check-ui-preview.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.5.1",

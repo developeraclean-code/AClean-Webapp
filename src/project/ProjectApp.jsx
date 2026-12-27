@@ -2,6 +2,7 @@ import React, { lazy, Suspense } from "react";
 import { cs } from "../theme/cs.js";
 import { ProjectProvider, useProject } from "./context/ProjectContext.jsx";
 import { ModalProvider, useModal } from "./context/ModalContext.jsx";
+import "./project-workspace.css";
 import FormFields from "./components/FormFields.jsx";
 
 const ProjectDashboard    = lazy(() => import("./views/ProjectDashboard.jsx"));
@@ -56,12 +57,16 @@ function Shell({ onBack }) {
   let lastGroup = null;
 
   return (
-    <div style={{ display: "flex", minHeight: "calc(100vh - 60px)", background: cs.bg, margin: -20 }}>
-      <aside style={{ width: 235, background: cs.surface, borderRight: `1px solid ${cs.border}`, padding: "16px 10px", flexShrink: 0 }}>
+    <div className="project-workspace" style={{ display: "flex", minHeight: "calc(100vh - 60px)", background: cs.bg, margin: -20 }}>
+      <aside className="project-workspace-sidebar" style={{ width: 235, background: cs.surface, borderRight: `1px solid ${cs.border}`, padding: "16px 10px", flexShrink: 0 }}>
         <div style={{ padding: "6px 10px 14px", borderBottom: `1px solid ${cs.border}`, marginBottom: 10 }}>
           <div style={{ fontWeight: 800, fontSize: 14, color: cs.text }}>Modul Project</div>
           <div style={{ fontSize: 11, color: cs.muted }}>Standalone · {role}</div>
         </div>
+        <label className="project-mobile-picker">Halaman Project
+          <select value={activeView} onChange={event => setActiveView(event.target.value)}>{allowed.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+        </label>
+        <button className="project-mobile-back" type="button" onClick={onBack}>← Kembali ke aplikasi utama</button>
         <nav>
           {allowed.map((m) => {
             const showGroup = m.group && m.group !== lastGroup;
@@ -94,7 +99,7 @@ function Shell({ onBack }) {
           </div>
         </nav>
       </aside>
-      <main style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
+      <main className="project-workspace-main" style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
         {syncError && (
           <div style={{ background: "rgba(239,68,68,.1)", borderBottom: "1px solid rgba(239,68,68,.35)", color: cs.red, padding: "8px 16px", fontSize: 12.5 }}>
             ⚠️ {syncError}

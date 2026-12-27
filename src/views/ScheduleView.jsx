@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import { memo } from "react";
 import TeamScheduleBoard from "./TeamScheduleBoard.jsx";
 import { planningWeek } from "../lib/teamPlanning.js";
@@ -152,24 +153,9 @@ return (
 
     {/* Person filter remains available in the work list. Weekly planning uses Team. */}
     {!isTekRole && scheduleView === "list" && (
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-        <span style={{ fontSize: 11, color: cs.muted, fontWeight: 600, marginRight: 4 }}>Filter:</span>
-        {["Semua", ...allTekNames].map(name => {
-          const col = name === "Semua" ? cs.accent : (techColors[name] || cs.muted);
-          const isActive = activeTek === name;
-          return (
-            <button key={name} onClick={() => setFilterTeknisi(name)}
-              style={{ padding: "5px 12px", borderRadius: 99, border: "1px solid " + (isActive ? col : cs.border), background: isActive ? col + "22" : "transparent", color: isActive ? col : cs.muted, cursor: "pointer", fontSize: 11, fontWeight: isActive ? 700 : 400 }}>
-              {name === "Semua" ? "👥 Semua" : (
-                <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: col, display: "inline-block" }}></span>
-                  {(name || "").split(" ")[0]}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      <FilterPanel title="Filter daftar pekerjaan" onReset={() => setFilterTeknisi("Semua")}>
+      <label className="workspace-select-field">Tim / teknisi<select aria-label="Teknisi jadwal" value={activeTek} onChange={e => setFilterTeknisi(e.target.value)}>{["Semua", ...allTekNames].map(name => <option key={name} value={name}>{name === "Semua" ? "Semua tim" : name}</option>)}</select></label>
+    </FilterPanel>
     )}
 
     {/* ── Kokpit Minggu Ini: Report · Card · Invoice (biar nol yang miss) ── */}

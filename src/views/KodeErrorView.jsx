@@ -25,7 +25,7 @@ export default function KodeErrorView() {
   const brandLabel = KODE_ERROR_BRANDS.find((b) => b.key === brand)?.label || "";
 
   return (
-    <div style={{ maxWidth: 720, margin: "0 auto", padding: "0 4px" }}>
+    <div className="workspace-reference" style={{ maxWidth: 720, margin: "0 auto", padding: "0 4px" }}>
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontSize: 20, fontWeight: 800, color: cs.text }}>🚨 Kode Error AC</div>
         <div style={{ fontSize: 13, color: cs.muted, marginTop: 2 }}>

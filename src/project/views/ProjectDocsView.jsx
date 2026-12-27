@@ -198,7 +198,7 @@ function DocEditor({ docId }) {
   return (
     <Modal wide onClose={close}>
       <h3 style={{ fontSize: 16, fontWeight: 800, color: cs.text, marginBottom: 14 }}>Edit Dokumen — {original.jenis.replace("Surat ", "")}</h3>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+      <div className="project-detail-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
         <Lbl t="Kepada"><input style={cellInput} value={kepada} onChange={(e) => setKepada(e.target.value)} /></Lbl>
         <Lbl t="Nomor"><input style={cellInput} value={nomor} onChange={(e) => setNomor(e.target.value)} /></Lbl>
         <Lbl t="Tanggal"><input type="date" style={cellInput} value={tanggal} onChange={(e) => setTanggal(e.target.value)} /></Lbl>

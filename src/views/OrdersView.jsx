@@ -1,3 +1,4 @@
+import { FilterPanel, SectionHeading } from "../components/WorkspaceUI.jsx";
 import { memo } from "react";
 import { cs } from "../theme/cs.js";
 import { statusColor, statusLabel } from "../constants/status.js";
@@ -115,71 +116,27 @@ return (
         <button onClick={() => setModalOrder(true)} style={{ background: "linear-gradient(135deg," + cs.accent + ",#3b82f6)", border: "none", color: "#0a0f1e", padding: "9px 18px", borderRadius: 9, cursor: "pointer", fontWeight: 700, fontSize: 13 }}>+ Order Baru</button>
       </div>
     </div>
-    {/* Search bar */}
-    <div style={{ position: "relative" }}>
-      <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: cs.muted, fontSize: 14, pointerEvents: "none" }}>🔍</span>
-      <input id="searchOrder" value={searchOrder} onChange={e => { setSearchOrder(smartSearchNormalize(e.target.value)); setOrderPage(1); }}
-        placeholder="Cari customer, Job ID, telp, teknisi, helper, alamat, layanan..."
-        style={{ width: "100%", background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: "10px 14px 10px 36px", color: cs.text, fontSize: 13, boxSizing: "border-box" }} />
-      {searchOrder && <button onClick={() => { setSearchOrder(""); setOrderPage(1); }} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: cs.muted, cursor: "pointer", fontSize: 16 }}>✕</button>}
-    </div>
-    {searchOrder && searchOrder.length >= 2 && (
-      <div style={{ fontSize: 11, color: cs.muted, paddingLeft: 4, marginTop: -8 }}>
-        {searchLoading ? "🔎 Mencari di seluruh database..." : "📂 Termasuk hasil dari arsip lama (server search aktif)"}
-      </div>
-    )}
-    {/* Filter pills + teknisi dropdown */}
-    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-      {["Semua", "Hari Ini", "Pending", "Confirmed", "In Progress", "Completed"].map(f => (
-        <button key={f} onClick={() => { setOrderFilter(f); setOrderPage(1); }}
-          style={{
-            background: orderFilter === f ? cs.accent : cs.card, border: "1px solid " + (orderFilter === f ? cs.accent : cs.border),
-            color: orderFilter === f ? "#0a0f1e" : cs.muted, padding: "6px 14px", borderRadius: 99, cursor: "pointer", fontSize: 12, fontWeight: 600
-          }}>{f}</button>
-      ))}
-      {(() => {
-        const stuckCount = ordersData.filter(o => ["DISPATCHED","ON_SITE"].includes(o.status) && o.date < TODAY).length;
-        return stuckCount > 0 ? (
-          <button onClick={() => { setOrderFilter("Stuck"); setOrderPage(1); }}
-            style={{
-              background: orderFilter === "Stuck" ? cs.red : cs.red + "18",
-              border: "1px solid " + cs.red + (orderFilter === "Stuck" ? "" : "44"),
-              color: orderFilter === "Stuck" ? "#fff" : cs.red,
-              padding: "6px 14px", borderRadius: 99, cursor: "pointer", fontSize: 12, fontWeight: 700
-            }}>⚠️ Stuck ({stuckCount})</button>
-        ) : null;
-      })()}
-      <span style={{ width: 1, height: 16, background: cs.border, display: "inline-block", marginLeft: 4 }} />
-      <select value={orderTekFilter} onChange={e => { setOrderTekFilter(e.target.value); setOrderPage(1); }}
-        style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: cs.text, padding: "6px 10px", fontSize: 12, cursor: "pointer" }}>
-        {allTekOrd.map(t => <option key={t} value={t}>👷 {t}</option>)}
-      </select>
-      <span style={{ width: 1, height: 16, background: cs.border, display: "inline-block", marginLeft: 4 }} />
-      <input id="orderDateFrom" type="date" value={orderDateFrom} onChange={e => { setOrderDateFrom(e.target.value); setOrderPage(1); }}
-        title="Dari tanggal"
-        style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: orderDateFrom ? cs.text : cs.muted, padding: "5px 8px", fontSize: 11, cursor: "pointer", width: 130 }} />
-      <span style={{ color: cs.muted, fontSize: 11 }}>–</span>
-      <input id="orderDateTo" type="date" value={orderDateTo} onChange={e => { setOrderDateTo(e.target.value); setOrderPage(1); }}
-        title="Sampai tanggal"
-        style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, color: orderDateTo ? cs.text : cs.muted, padding: "5px 8px", fontSize: 11, cursor: "pointer", width: 130 }} />
-      {(orderDateFrom || orderDateTo) && (
-        <button onClick={() => { setOrderDateFrom(""); setOrderDateTo(""); setOrderPage(1); }}
-          style={{ background: "none", border: "none", color: cs.muted, cursor: "pointer", fontSize: 14, padding: "2px 4px" }} title="Reset tanggal">✕</button>
-      )}
-      {/* GAP-9: Filter service type */}
-      <span style={{ width: 1, height: 16, background: cs.border, display: "inline-block", marginLeft: 4 }} />
-      <select value={orderServiceFilter} onChange={e => { setOrderServiceFilter(e.target.value); setOrderPage(1); }}
-        style={{ background: cs.card, border: "1px solid " + (orderServiceFilter != "Semua" ? cs.yellow : cs.border), borderRadius: 8, color: orderServiceFilter != "Semua" ? cs.yellow : cs.text, padding: "6px 10px", fontSize: 12, cursor: "pointer" }}>
-        {["Semua", "Cleaning", "Install", "Repair", "Complain", "Project"].map(s => <option key={s} value={s}>🔧 {s}</option>)}
-      </select>
-      {/* GAP-9: Reset Semua filter */}
-      {(orderFilter !== "Semua" || orderTekFilter !== "Semua" || orderDateFrom || orderDateTo || orderServiceFilter !== "Semua" || searchOrder) && (
-        <button onClick={() => { setOrderFilter("Semua"); setOrderTekFilter("Semua"); setOrderDateFrom(""); setOrderDateTo(""); setOrderServiceFilter("Semua"); setSearchOrder(""); setOrderPage(1); }}
-          style={{ background: cs.red + "18", border: "1px solid " + cs.red + "44", color: cs.red, padding: "6px 12px", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 700 }}>
-          ✕ Reset Semua
-        </button>
-      )}
-    </div>
+    <FilterPanel title="Cari & filter order" description="Pilih periode, status, layanan, dan tim untuk meninjau pekerjaan."
+      onReset={() => { setOrderFilter("Semua"); setOrderTekFilter("Semua"); setOrderDateFrom(""); setOrderDateTo(""); setOrderServiceFilter("Semua"); setSearchOrder(""); setOrderPage(1); }}>
+      <label className="workspace-select-field" style={{ flexBasis: "100%" }}>Pencarian
+        <input id="searchOrder" type="search" value={searchOrder} onChange={e => { setSearchOrder(smartSearchNormalize(e.target.value)); setOrderPage(1); }} placeholder="Cari customer, Job ID, telepon, tim, alamat…" />
+      </label>
+      <label className="workspace-select-field">Status / tampilan
+        <select aria-label="Status order" value={orderFilter} onChange={e => { setOrderFilter(e.target.value); setOrderPage(1); }}>
+          {["Semua", "Hari Ini", "Pending", "Confirmed", "In Progress", "Completed", "Stuck"].map(value => <option key={value} value={value}>{value === "Semua" ? "Semua order" : value === "Stuck" ? "Belum ada laporan (lewat hari)" : value}</option>)}
+        </select>
+      </label>
+      <label className="workspace-select-field">Tim / teknisi
+        <select aria-label="Tim order" value={orderTekFilter} onChange={e => { setOrderTekFilter(e.target.value); setOrderPage(1); }}>{allTekOrd.map(name => <option key={name} value={name}>{name === "Semua" ? "Semua tim" : name}</option>)}</select>
+      </label>
+      <label className="workspace-select-field">Layanan
+        <select aria-label="Layanan order" value={orderServiceFilter} onChange={e => { setOrderServiceFilter(e.target.value); setOrderPage(1); }}>{["Semua", "Cleaning", "Install", "Repair", "Complain", "Project"].map(value => <option key={value} value={value}>{value === "Semua" ? "Semua layanan" : value}</option>)}</select>
+      </label>
+      <label className="workspace-select-field">Dari tanggal<input id="orderDateFrom" type="date" value={orderDateFrom} onChange={e => { setOrderDateFrom(e.target.value); setOrderPage(1); }} /></label>
+      <label className="workspace-select-field">Sampai tanggal<input id="orderDateTo" type="date" value={orderDateTo} onChange={e => { setOrderDateTo(e.target.value); setOrderPage(1); }} /></label>
+      {searchOrder.length >= 2 && <div role="status" style={{ width: "100%", fontSize: 11, color: cs.muted }}>{searchLoading ? "Mencari di seluruh arsip…" : "Pencarian mencakup arsip order."}</div>}
+    </FilterPanel>
+    <SectionHeading title="Daftar order" description="Tinjau jadwal, status, dan tim yang bertugas." aside={<span style={{ color: cs.muted, fontSize: 12 }}>{filtered.length} order</span>} />
     <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, overflow: "hidden" }}>
       <table className="mobile-card-table mobile-orders-table" style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>

@@ -1,3 +1,4 @@
+import { GroupedTabs } from "../components/WorkspaceUI.jsx";
 import { memo, useState, useMemo, useEffect, useRef } from "react";
 import { cs } from "../theme/cs.js";
 import { useAppContext } from "../context/AppContext.js";
@@ -1163,25 +1164,11 @@ return (
 
     {/* Tab Switcher: Stok vs Laporan Freon */}
     {isOwnerAdmin && (
-      <div className="mobile-tabs" style={{ display: "flex", gap: 4, background: cs.surface, borderRadius: 10, padding: 4, alignSelf: "flex-start", flexWrap: "wrap" }}>
-        {[
-          { id: "stok",           label: "📦 Stok & Tracking" },
-          { id: "pending_ai",     label: "🤖 Pending AI Material" },
-          { id: "dibawa",         label: "📥 Material Dibawa" },
-          { id: "laporan_freon",  label: "❄️ Laporan Freon" },
-          { id: "laporan_pipa",   label: "🔧 Laporan Pipa" },
-          { id: "laporan_kabel",  label: "⚡ Laporan Kabel" },
-          { id: "konfirmasi",     label: "✅ Konfirmasi Material" },
-          { id: "recon",          label: "🔍 Recon Material" },
-        ].map(t => (
-          <button key={t.id} onClick={() => setMainTab(t.id)}
-            style={{ padding: "7px 16px", border: "none", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer", transition: "all .2s",
-              background: mainTab === t.id ? cs.accent : "transparent",
-              color:      mainTab === t.id ? "#fff"    : cs.muted }}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <GroupedTabs label="Bagian stok material" value={mainTab} onChange={setMainTab} groups={[
+        { label: "Stok", items: [{ id: "stok", label: "Stok & Tracking" }] },
+        { label: "Proses harian", items: [{ id: "pending_ai", label: "Pending AI" }, { id: "dibawa", label: "Material Dibawa" }, { id: "konfirmasi", label: "Konfirmasi" }, { id: "recon", label: "Rekonsiliasi" }] },
+        { label: "Laporan pemakaian", items: [{ id: "laporan_freon", label: "Freon" }, { id: "laporan_pipa", label: "Pipa" }, { id: "laporan_kabel", label: "Kabel" }] },
+      ]} />
     )}
 
     {/* ═══════════════════════════════════════════════

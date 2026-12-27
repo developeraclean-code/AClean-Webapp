@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { cs } from "../theme/cs.js";
 import { SERVICE_TYPES } from "../constants/services.js";
@@ -2608,6 +2609,8 @@ export default function OrderInboxView({ ordersData, setOrdersData, customersDat
 
       {/* ═══ DAFTAR ORDER INBOX (today + ke depan) ═══ */}
       <div style={{ background: cs.surface, border: "1px solid " + cs.border, borderRadius: 14, padding: 20 }}>
+        <FilterPanel title="Cari & filter planning" description="Pilih hari, tim, dan status sebelum meninjau daftar planning." onReset={() => { setSearchQ(""); setFilterStatus("ALL"); setGridDate(null); setFilterTeam("ALL"); }}>
+          <div style={{ width: "100%", minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, flexWrap: "wrap", gap: 10 }}>
           <div style={{ fontWeight: 800, fontSize: 15, color: cs.text }}>
             📋 Planning Order
@@ -2746,6 +2749,9 @@ export default function OrderInboxView({ ordersData, setOrdersData, customersDat
           );
         })()}
 
+          </div>
+        </FilterPanel>
+        <div style={{ height: 12 }} />
         {/* Info Opsi B */}
         <div style={{ background: cs.accent + "0a", border: "1px solid " + cs.accent + "33", borderRadius: 8, padding: "7px 12px", marginBottom: 14, fontSize: 11, color: cs.muted }}>
           <span style={{ color: cs.accent, fontWeight: 700 }}>Alur Opsi B: </span>

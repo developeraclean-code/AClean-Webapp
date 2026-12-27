@@ -252,14 +252,14 @@ export default function ProjectDetailView() {
         <div style={S.alert(!b.crit)}>⚠️ <b>{b.crit ? "Over budget" : "Mendekati RAB"}</b> — biaya {fmtRp(k.aktualBiaya)} / RAB {fmtRp(p.rab)} ({Math.round(b.ratio * 100)}%). Alert terkirim ke Owner.</div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 16 }}>
+      <div className="project-summary-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 16 }}>
         <Card><L>Kategori</L><V>{p.kategori}</V><D>{p.lokasi} · Survey/start {p.mulai}</D></Card>
         <Card><L>Timeline</L><V>{p.mulai || "—"} → {p.target || "Target belum ditentukan"}</V>{can.manage && <button style={{ ...S.btnSm("ghost"), marginTop: 10 }} onClick={() => setEditTarget(true)}>✏️ Edit target</button>}</Card>
         {can.finance && <Card><L>Nilai / DP</L><V>{fmtRp(p.nilai)}</V><D>diterima {fmtRp(k.dpTotal)}</D></Card>}
         <Card><L>Tim di Lokasi</L><V>{p.tim?.join(", ")}</V><D>PIC: {p.pic}</D></Card>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 14 }}>
+      <div className="project-detail-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 14 }}>
         {can.finance && (
           <div style={S.card}>
             <L>💰 Ringkas Keuangan</L>

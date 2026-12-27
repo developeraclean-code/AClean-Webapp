@@ -133,7 +133,7 @@ export default function HargaBeliTab({ inventoryData, setInventoryData }) {
         style={{ ...inp, padding: "10px 14px" }} />
 
       <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
+        <table className="mobile-card-table mobile-hpp-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
           <thead>
             <tr style={{ background: cs.surface, borderBottom: "1px solid " + cs.border }}>
               {["Nama Material", "Satuan", "Kemasan", "HPP / Satuan", "Umur Harga", "Sumber", ""].map(h => <th key={h} style={th}>{h}</th>)}

@@ -127,7 +127,7 @@ export default function ProjectHarianView() {
               <div style={{ margin: "10px 0 4px", color: cs.muted, fontSize: 12 }}>
                 Foto ({s.foto || 0}) · R2: project/{h.projectId}/{h.tanggal.slice(0, 7)}/{sesi}/
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 8 }}>
+              <div className="project-summary-grid" style={{ display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 8 }}>
                 {(s.fotos && s.fotos.length) ? s.fotos.map((url, i) => (
                   <a key={i} href={url} target="_blank" rel="noreferrer" style={{ aspectRatio: 1, borderRadius: 10, overflow: "hidden", border: `1px solid ${cs.border}`, display: "block" }}>
                     <img alt={`foto ${i + 1}`} src={url} style={{ width: "100%", height: "100%", objectFit: "cover" }} />

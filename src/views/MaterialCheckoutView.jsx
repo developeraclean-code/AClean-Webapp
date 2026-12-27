@@ -369,7 +369,7 @@ function MaterialCheckoutView({ supabase, currentUser, showNotif, fotoSrc, _apiF
     const cnt = unitsForCode(m.code).length;
     return (
       <div key={m.code} style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 8, padding: 10, marginBottom: 6 }}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: cs.text, marginBottom: 6 }}>
+        <div className="workspace-material-session" style={{ fontSize: 13, fontWeight: 700, color: cs.text, marginBottom: 6 }}>
           {m.name} <span style={{ fontSize: 11, fontWeight: 400, color: cs.muted }}>· {cnt} unit di kantor · total <b style={{ color: total > 0 ? cs.green : cs.red }}>{Math.round(total * 10) / 10} {satuan}</b></span>
         </div>
         {sel.map((t) => (

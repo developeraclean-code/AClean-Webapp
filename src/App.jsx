@@ -1,4 +1,6 @@
 import "./mobile-owner.css";
+import { WorkspaceContent } from "./components/WorkspaceUI.jsx";
+import { groupVisibleMenus } from "./lib/menuLayout.js";
 import { ARA_INTERNAL_DEFAULT, resolveAraBrain } from "./lib/araPolicy.js";
 import { planningWeekOffset } from "./lib/teamPlanning.js";
 import { useState, useEffect, useRef, useCallback, useMemo, Component, lazy, Suspense } from "react";
@@ -4613,16 +4615,17 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
             </div>
           )}
         </div>
-        <nav style={{ flex: 1, padding: "10px 8px" }}>
-          {menuItems.filter(item => {
-            // Hide Settings (⚙️) untuk Admin — hanya Owner yang bisa akses
-            if (item.id === "settings" && currentUser?.role !== "Owner") return false;
-            return true;
-          }).map(item => (
+        <nav className="workspace-sidebar" aria-label="Menu utama" style={{ flex: 1, padding: "10px 8px", overflowY: "auto" }}>
+          {groupVisibleMenus(menuItems.filter(item => item.id !== "settings" || currentUser?.role === "Owner"), currentUser?.role).map(group => (
+            <section key={group.label} aria-label={group.label}>
+              <div className="workspace-sidebar-group">{group.label}</div>
+              {group.items.map(item => (
             <button key={item.id} onClick={() => setActiveMenu(item.id)}
               style={{ width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "9px 10px", borderRadius: 9, border: "none", background: activeMenu === item.id ? cs.accent + "22" : "transparent", color: activeMenu === item.id ? cs.accent : cs.muted, cursor: "pointer", fontSize: 13, fontWeight: activeMenu === item.id ? 700 : 400, marginBottom: 1, textAlign: "left", borderLeft: activeMenu === item.id ? "3px solid " + cs.accent : "3px solid transparent" }}>
               <span>{item.icon}</span> {item.label}
             </button>
+              ))}
+            </section>
           ))}
         </nav>
         <div style={{ padding: "12px 14px", borderTop: "1px solid " + cs.border, display: "grid", gap: 6 }}>
@@ -4681,7 +4684,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
           <DataConnectionBanner health={readHealth} warning={bootstrapWarning} loading={dataLoading} onRefresh={() => retryBootstrapRef.current?.()} />
           <ViewErrorBoundary>
             <Suspense fallback={<div style={{display:"flex",justifyContent:"center",alignItems:"center",minHeight:200,color:cs.muted,fontSize:14}}>Memuat...</div>}>
-              {renderContent()}
+              <WorkspaceContent menu={activeMenu}>{renderContent()}</WorkspaceContent>
             </Suspense>
           </ViewErrorBoundary>
         </div>
@@ -4699,12 +4702,19 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
                   <div style={{ width: 36, height: 4, background: cs.border, borderRadius: 2, margin: "0 auto" }} />
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
-                  {menuItems.filter(m => !["dashboard", "orders", "schedule", "laporantim", "ara"].includes(m.id)).map(item => (
+                  {groupVisibleMenus(menuItems.filter(m => !["dashboard", "orders", "schedule", "laporantim", "ara"].includes(m.id)), currentUser?.role).map(group => (
+                    <section key={group.label} style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+                      <div className="workspace-sidebar-group">{group.label}</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8 }}>
+                        {group.items.map(item => (
                     <button key={item.id} onClick={() => { setActiveMenu(item.id); setMobileDrawerOpen(false); }}
                       style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, padding: "12px 4px", background: activeMenu === item.id ? cs.accent + "18" : cs.card, border: "1px solid " + (activeMenu === item.id ? cs.accent : cs.border), borderRadius: 12, cursor: "pointer", color: activeMenu === item.id ? cs.accent : cs.text }}>
                       <span style={{ fontSize: 22 }}>{item.icon}</span>
                       <span style={{ fontSize: 9, fontWeight: 600, textAlign: "center" }}>{item.label}</span>
                     </button>
+                        ))}
+                      </div>
+                    </section>
                   ))}
                   {(currentUser?.role === "Owner" || currentUser?.role === "Admin") && appSettings?.wa_monitor_enabled === "true" && (
                     <button onClick={() => { setWaPanel(true); setMobileDrawerOpen(false); }}

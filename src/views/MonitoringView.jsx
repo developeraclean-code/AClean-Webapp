@@ -1,3 +1,4 @@
+import { GroupedTabs } from "../components/WorkspaceUI.jsx";
 import { memo, useEffect, useState, useMemo } from "react";
 import { cs } from "../theme/cs.js";
 import {
@@ -1377,24 +1378,12 @@ function MonitoringView({ monitorData, setMonitorLoading, setMonitorData, _apiHe
         <div style={{ fontSize: 12, color: cs.muted, marginTop: 4 }}>Health, cron jobs, AI cost, WA delivery, audit log</div>
       </div>
 
-      <div style={{ display: "flex", gap: 8, borderBottom: `1px solid ${cs.border}`, overflowX: "auto" }}>
-        {tabs.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id)}
-            style={{
-              padding: "10px 16px",
-              background: activeTab === t.id ? cs.accent + "22" : "transparent",
-              border: "none",
-              borderBottom: activeTab === t.id ? `2px solid ${cs.accent}` : "2px solid transparent",
-              color: activeTab === t.id ? cs.accent : cs.muted,
-              cursor: "pointer",
-              fontWeight: 700,
-              fontSize: 13,
-              whiteSpace: "nowrap",
-            }}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <GroupedTabs label="Bagian monitoring" value={activeTab} onChange={setActiveTab} groups={[
+        { label: "Kesehatan", items: tabs.filter(t => ["overview", "datahealth"].includes(t.id)) },
+        { label: "Otomasi & komunikasi", items: tabs.filter(t => ["cron", "wa"].includes(t.id)) },
+        { label: "AI", items: tabs.filter(t => ["ai", "observations"].includes(t.id)) },
+        { label: "Rekonsiliasi & audit", items: tabs.filter(t => ["recon", "maintlink", "audit"].includes(t.id)) },
+      ]} />
 
       {activeTab === "overview" && (monitorData?.status === "error"
         ? <Empty msg={`❌ Monitoring gagal: ${monitorData.message || "unknown error"}`} />

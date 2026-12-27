@@ -19,7 +19,7 @@ function AraView({
     : "Harga belum di-sync dari Supabase";
   return (
     <div style={{ display: "grid", gap: 0, height: "calc(100vh - 120px)", maxHeight: 700 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+      <div className="workspace-chat-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
         <div>
           <div style={{ fontWeight: 800, fontSize: 18, color: cs.text }}>🤖 ARA — AI Agent AClean</div>
           <div style={{ fontSize: 12, color: cs.muted }}>Analisis & usulan · Chat ARA tidak menyimpan transaksi atau mengirim WhatsApp. Konfirmasi dilakukan di modul terkait.</div>

@@ -1,3 +1,4 @@
+import { SectionHeading } from "../components/WorkspaceUI.jsx";
 import { memo, useState, useEffect, useRef } from "react";
 import { cs } from "../theme/cs.js";
 import { statusColor, statusLabel, ORDER_DONE_STATUSES } from "../constants/status.js";
@@ -417,7 +418,7 @@ const techColors = Object.fromEntries(
 );
 
 return (
-  <div style={{ display: "grid", gap: 20 }}>
+  <div className="workspace-dashboard" style={{ display: "grid", gap: 20 }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: isMobile ? "stretch" : "center", flexDirection: isMobile ? "column" : "row", gap: 14 }}>
       <div>
         <div style={{ fontWeight: 800, fontSize: 22, color: cs.text }}>Selamat pagi, {greeting} 👋</div>
@@ -476,6 +477,8 @@ return (
       </div>
     )}
 
+    <nav className="workspace-section-nav" aria-label="Bagian dashboard"><a href="#dashboard-overview">Ringkasan</a><a href="#dashboard-work">Kinerja</a><a href="#dashboard-daily">Jadwal harian</a><a href="#dashboard-attention">Tindak lanjut</a></nav>
+    <SectionHeading id="dashboard-overview" title="Ringkasan operasional" description="Gambaran pekerjaan dan aktivitas yang perlu dipantau." />
     {/* KPI Cards */}
     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,1fr)" : "repeat(3,1fr)", gap: 14 }}>
       {[
@@ -499,6 +502,7 @@ return (
       ))}
     </div>
 
+    <SectionHeading id="dashboard-work" title="Kinerja pekerjaan" description="Rekap pekerjaan aktual dan tren pada periode yang dipilih." />
     {/* Rekap pekerjaan aktual bulanan — angka unit dari laporan tim VERIFIED. */}
     <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: isMobile ? 14 : 18 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
@@ -843,6 +847,7 @@ return (
     })()}
 
 
+    <SectionHeading id="dashboard-daily" title="Pekerjaan harian" description="Tinjau tim, laporan, dan invoice per pekerjaan." />
     {/* ── GRID ORDER HARIAN ── */}
     {(() => {
       // Semua tanggal unik yang punya order, sorted ascending
@@ -1093,6 +1098,7 @@ return (
       );
     })()}
 
+    <SectionHeading id="dashboard-attention" title="Perlu tindak lanjut" description="Antrean invoice dan kondisi stok yang memerlukan perhatian." />
     {/* Invoice + Stok alerts */}
     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 14 }}>
 

@@ -1,3 +1,4 @@
+import { FilterPanel } from "../components/WorkspaceUI.jsx";
 import { useState, useEffect, useCallback } from "react";
 import { cs } from "../theme/cs.js";
 import { fetchWeeklyPayrollByUser, fetchMyBonuses } from "../data/reads.js";
@@ -263,7 +264,7 @@ export default function KomisiView({ currentUser, supabase, bonusCategories = []
       )}
 
       {/* Tab */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+      <div className="workspace-tabs" style={{ display: "flex", gap: 8, marginBottom: 14 }}>
         {[{ k: "komisi", l: "🎯 Riwayat Komisi" }, { k: "payroll", l: "📋 Riwayat Gaji" }].map(t => (
           <button key={t.k} onClick={() => setTab(t.k)} style={{
             flex: 1, padding: "8px 0", borderRadius: 8, cursor: "pointer", fontWeight: 700, fontSize: 13, border: "1px solid",
@@ -294,21 +295,9 @@ export default function KomisiView({ currentUser, supabase, bonusCategories = []
             ℹ️ Komisi dicairkan setelah <strong style={{ color: "#e2e8f0" }}>30–45 hari</strong> dari tanggal pengerjaan. Void jika ada komplain customer pada pekerjaan yang sama.
           </div>
 
-          {/* Filter */}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {["ALL","PENDING","ELIGIBLE","PAID","VOID"].map(s => (
-              <button key={s} onClick={() => setBonusFilter(s)} style={{
-                padding: "4px 10px", borderRadius: 14, fontSize: 11, fontWeight: 600, cursor: "pointer", border: "1px solid",
-                background: bonusFilter === s ? (STATUS_COLORS[s] || cs.accent) : cs.surface,
-                borderColor: bonusFilter === s ? (STATUS_COLORS[s] || cs.accent) : cs.border,
-                color: bonusFilter === s ? "#fff" : cs.muted,
-              }}>
-                {STATUS_ICONS[s] || "●"} {s === "ALL" ? "Semua" : STATUS_LABELS[s]}
-                {s !== "ALL" && ` (${bonuses.filter(b => effStatus(b) === s).length})`}
-              </button>
-            ))}
-          </div>
-
+          <FilterPanel title="Filter komisi" description="Tinjau komisi menurut status pencairan." onReset={() => setBonusFilter("ALL")}>
+            <label className="workspace-select-field">Status komisi<select aria-label="Status komisi" value={bonusFilter} onChange={e => setBonusFilter(e.target.value)}>{["ALL", "PENDING", "ELIGIBLE", "PAID", "VOID"].map(value => <option key={value} value={value}>{value === "ALL" ? "Semua status" : STATUS_LABELS[value]}</option>)}</select></label>
+          </FilterPanel>
           {filteredBonuses.length === 0 ? (
             <div style={{ background: cs.surface, borderRadius: 10, padding: 24, textAlign: "center" }}>
               <div style={{ fontSize: 32, marginBottom: 8 }}>🎯</div>
