@@ -17,6 +17,12 @@ export const maintUnits=[{id:"DEMO-AC-1",client_id:maintClient.id,unit_code:"AC-
 const project={id:"DEMO-PROJECT-1",nama:"Contoh Instalasi Kantor Melati",kategori:"Instalasi",lokasi:"Serpong",pic:"PIC Contoh",status:"BERJALAN",progress:45,mulai:day(-10),target:day(20),nilai:18000000,rab:12000000,tim:["Raka","Nanda"],created_at:day(-10)+"T08:00:00Z"};
 export const tables={
  user_profiles:users,orders,invoices,customers,inventory,service_reports:reports,expenses,price_list:prices,
+ keep_notes: [
+  { id: uid(500), version: 1, updated_at: today + "T08:00:00Z", updated_by: profile.name, body: { title: "Jadwal panjang tim contoh", color: "slate", section: "active", pinned: true, content: "Koordinasi jadwal mingguan. Klik kartu untuk membaca seluruh catatan.", days: Object.fromEntries(["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"].map(day => [day, Array.from({ length: 15 }, (_, i) => `Jam ${8 + i}:00 · Pekerjaan contoh ${i + 1}, pemeriksaan dan pembersihan AC di alamat contoh.`).join("\n")])), updatedAt: Date.now() } },
+  { id: uid(501), version: 1, updated_at: today + "T07:00:00Z", updated_by: profile.name, body: { title: "Catatan singkat", color: "blue", section: "active", content: "Siapkan peralatan sebelum berangkat.", updatedAt: Date.now() } },
+  { id: uid(502), version: 1, updated_at: today + "T06:00:00Z", updated_by: profile.name, body: { title: "Jadwal tim minggu depan", color: "green", section: "active", days: { Senin: "Jam 09:00 · Survei lokasi contoh.\nJam 13:00 · Istirahat." }, updatedAt: Date.now() } },
+ ],
+
  app_settings:[{key:"app_name",value:"AClean"},{key:"owner_name",value:"Owner Contoh"},{key:"wa_monitor_enabled",value:"true"},{key:"material_harian_teknisi_enabled",value:"true"},{key:"maintenance_enabled",value:"true"}],
  inventory_units:inventory.map((item,i)=>({id:uid(200+i),inventory_code:item.code,unit_label:i===1?"Tabung R32 #1":`Roll #${i+1}`,initial_qty:i===1?9:50,current_qty:item.stock,stock:item.stock,active:true,archived:false,created_at:today+"T08:00:00Z"})),
  inventory_transactions:inventory.map((item,i)=>({id:uid(210+i),inventory_code:item.code,inventory_name:item.name,qty:-1,type:"OUT",unit:item.unit,created_at:today+"T08:00:00Z",date:today,teknisi_name:"Raka",customer_name:customers[0].name,order_id:orders[0].id})),

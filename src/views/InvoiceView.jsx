@@ -1340,11 +1340,15 @@ return (
             refreshKey={mediaHealthRefreshKey}
             onOpenPending={() => pendingProofListRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })} />
         )}
-        <div ref={pendingProofListRef} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <div style={{ fontSize: 12, color: cs.muted }}>
+        <div ref={pendingProofListRef} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <div style={{ flex: "1 1 320px", fontSize: 12, color: cs.muted }}>
             Hanya bukti pembayaran. Foto AC, ulasan, invoice/tagihan dan media yang belum teridentifikasi tidak masuk daftar ini. Gangguan pembacaan AI tersedia di Rincian media.
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {["Owner", "Admin"].includes(currentUser?.role) && <button onClick={recoverPaymentMedia} disabled={recoveringMedia || loadingPendingPayments}
+            style={{ background: cs.surface, border: "1px solid " + cs.border, color: cs.accent, borderRadius: 8, padding: "8px 11px", cursor: "pointer", fontSize: 12 }}>
+            {recoveringMedia ? "Mengantrekan bukti WA…" : "↻ Coba pulihkan bukti WA"}
+          </button>}
           <button onClick={() => { setShowArchivedPayments(!showArchivedPayments); if (!showArchivedPayments) loadArchivedPayments(); }}
             style={{ background: cs.card, border: "1px solid " + cs.border, color: cs.text, borderRadius: 8, padding: "6px 12px", fontSize: 12, cursor: "pointer" }}>
             {showArchivedPayments ? "Tutup arsip" : "Arsip bukti"}
@@ -1355,6 +1359,7 @@ return (
           </button>
           </div>
         </div>
+        {recoveryNotice && <div role="status" style={{ color: cs.muted, fontSize: 11 }}>{recoveryNotice}</div>}
         {showArchivedPayments && <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: 14 }}>
           <div style={{ fontWeight: 700, color: cs.text, marginBottom: 8 }}>Arsip bukti WA ({archivedPayments.length})</div>
           <div style={{ fontSize: 12, color: cs.muted, marginBottom: 10 }}>Salinan media tersimpan di R2. Pulihkan satu bukti untuk meninjaunya kembali di Pending AI.</div>
@@ -1580,55 +1585,7 @@ return (
         📊 Export XLSX ({filteredInv.length})
       </button>
       {(currentUser?.role === "Owner" || currentUser?.role === "Admin") && (
-        <div style={{
-          display: "flex", alignItems: "center", gap: 6,
-          background: cs.surface, border: "1px solid " + cs.border, borderRadius: 8, padding: "4px 8px"
-        }}>
-          <span style={{ fontSize: 11, color: cs.muted, whiteSpace: "nowrap" }}>📥 Rekap Harian:</span>
-          <input type="date" id="rekapDatePickerInv"
-            defaultValue={TODAY}
-            style={{
-              background: cs.card, border: "1px solid " + cs.border, borderRadius: 6,
-              padding: "4px 8px", fontSize: 11, color: cs.text, colorScheme: "dark", cursor: "pointer"
-            }}
-          />
-          <button
-            onClick={() => {
-              const d = document.getElementById("rekapDatePickerInv")?.value || TODAY;
-              downloadRekapHarian(d);
-            }}
-            style={{
-              background: cs.accent + "22", border: "1px solid " + cs.accent + "44", color: cs.accent,
-              padding: "5px 12px", borderRadius: 7, cursor: "pointer", fontWeight: 700, fontSize: 12,
-              whiteSpace: "nowrap"
-            }}>
-            ⬇️ Download
-          </button>
-        </div>
-      )}
-    </div>
-    <FilterPanel title="Cari & filter invoice" description="Tinjau tagihan menurut periode, customer, dan status pembayaran."
-      onReset={() => { setSearchInvoice(""); setInvoiceDateFrom(""); setInvoiceDateTo(""); setInvoiceFilter("Semua"); setInvoicePage(1); }}>
-      <label className="workspace-select-field" style={{ flexBasis: "100%" }}>Pencarian<input id="searchInvoice" type="search" value={searchInvoice} onChange={e => { setSearchInvoice(smartSearchNormalize(e.target.value)); setInvoicePage(1); }} placeholder="Cari customer, telepon, ID invoice, Job ID, atau teknisi…" /></label>
-      <label className="workspace-select-field">Status / pemeriksaan<select aria-label="Status invoice" value={invoiceFilter} onChange={e => { setInvoiceFilter(e.target.value); setInvoicePage(1); }}>
-        {[["Semua", "Semua status"], ["Hari Ini", "Hari ini"], ["PENDING_APPROVAL", "Menunggu approval"], ["UNPAID", "Belum lunas"], ["OVERDUE", "Jatuh tempo"], ["PARTIAL_PAID", "Dibayar sebagian"], ["PAID", "Lunas"], ["Garansi", "Garansi"], ["Tanpa Bukti", "Tanpa bukti"]].map(([value, label]) => {
-          const source = invoicesDataMerged || invoicesData;
-          const count = value === "Semua" ? source.length : value === "Hari Ini" ? source.filter(inv => (inv.created_at || "").slice(0, 10) === getLocalDate()).length
-            : value === "Garansi" ? garansiAktif.length : value === "Tanpa Bukti" ? source.filter(inv => inv.status === "PAID" && inv.total > 0 && !inv.payment_proof_url && inv.payment_proof_url !== "verified-no-proof").length : source.filter(inv => inv.status === value).length;
-          return <option key={value} value={value}>{label} ({count})</option>;
-        })}
-      </select></label>
-      <label className="workspace-select-field">Dari tanggal<input aria-label="Invoice dari tanggal" type="date" value={invoiceDateFrom} onChange={e => { setInvoiceDateFrom(e.target.value); setInvoicePage(1); }} /></label>
-      <label className="workspace-select-field">Sampai tanggal<input aria-label="Invoice sampai tanggal" type="date" value={invoiceDateTo} onChange={e => { setInvoiceDateTo(e.target.value); setInvoicePage(1); }} /></label>
-      {searchInvoice.length >= 2 && <div style={{ width: "100%", color: cs.muted, fontSize: 11 }} role="status">{searchLoading ? "Mencari di seluruh arsip…" : "Termasuk hasil pencarian dari arsip invoice."}</div>}
-    </FilterPanel>
-    <details style={{ padding: "12px 16px", border: "1px solid " + cs.border, borderRadius: 12, background: cs.card }}>
-      <summary style={{ color: cs.muted, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Pemeriksaan & ekspor tambahan{garansiKritis.length > 0 ? ` · ${garansiKritis.length} garansi perlu perhatian` : ""}</summary>
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 12 }}>
-        {invoiceSubTab === "invoice" && (currentUser?.role === "Owner" || currentUser?.role === "Admin") && <button onClick={recoverPaymentMedia} disabled={recoveringMedia || loadingPendingPayments} style={{ background: cs.surface, border: "1px solid " + cs.border, color: cs.accent, borderRadius: 8, padding: "8px 11px", cursor: "pointer", fontSize: 12 }}>{recoveringMedia ? "Mengantrekan bukti WA…" : "↻ Coba pulihkan bukti WA"}</button>}
-        {recoveryNotice && <div role="status" style={{ color: cs.muted, fontSize: 11 }}>{recoveryNotice}</div>}
-      {(currentUser?.role === "Owner" || currentUser?.role === "Admin") && (
-        <button onClick={async () => {
+        <button title="Ekspor rincian dan ringkasan invoice sesuai rentang tanggal, mencakup semua status." onClick={async () => {
           try {
             if (!window.XLSX) {
               await new Promise((res, rej) => {
@@ -1698,16 +1655,88 @@ return (
           } catch (err) { showNotif("❌ Export gagal: " + err.message); }
         }}
           style={{
-            marginLeft: "auto", fontSize: 11, padding: "4px 12px", borderRadius: 7, whiteSpace: "nowrap",
+            fontSize: 12, padding: "8px 14px", borderRadius: 8,
             background: cs.green + "20", border: "1px solid " + cs.green + "44", color: cs.green,
             cursor: "pointer", fontWeight: 700, display: "flex", alignItems: "center", gap: 5
           }}>
-          ⬇️ Download {invoiceDateFrom || invoiceDateTo ? "Filter Ini" : "Semua"}
+          ⬇️ Ekspor tambahan
         </button>
       )}
-
+      {(currentUser?.role === "Owner" || currentUser?.role === "Admin") && (
+        <div style={{
+          display: "flex", alignItems: "center", gap: 6,
+          background: cs.surface, border: "1px solid " + cs.border, borderRadius: 8, padding: "4px 8px"
+        }}>
+          <span style={{ fontSize: 11, color: cs.muted, whiteSpace: "nowrap" }}>📥 Rekap Harian:</span>
+          <input type="date" id="rekapDatePickerInv"
+            defaultValue={TODAY}
+            style={{
+              background: cs.card, border: "1px solid " + cs.border, borderRadius: 6,
+              padding: "4px 8px", fontSize: 11, color: cs.text, colorScheme: "dark", cursor: "pointer"
+            }}
+          />
+          <button
+            onClick={() => {
+              const d = document.getElementById("rekapDatePickerInv")?.value || TODAY;
+              downloadRekapHarian(d);
+            }}
+            style={{
+              background: cs.accent + "22", border: "1px solid " + cs.accent + "44", color: cs.accent,
+              padding: "5px 12px", borderRadius: 7, cursor: "pointer", fontWeight: 700, fontSize: 12,
+              whiteSpace: "nowrap"
+            }}>
+            ⬇️ Download
+          </button>
+        </div>
+      )}
+    </div>
+    <FilterPanel title="Cari & filter invoice" description="Tinjau tagihan menurut periode, customer, dan status pembayaran."
+      onReset={() => { setSearchInvoice(""); setInvoiceDateFrom(""); setInvoiceDateTo(""); setInvoiceFilter("Semua"); setInvoicePage(1); }}>
+      <label className="workspace-select-field" style={{ flexBasis: "100%" }}>Pencarian<input id="searchInvoice" type="search" value={searchInvoice} onChange={e => { setSearchInvoice(smartSearchNormalize(e.target.value)); setInvoicePage(1); }} placeholder="Cari customer, telepon, ID invoice, Job ID, atau teknisi…" /></label>
+      <div role="group" aria-label="Status invoice" style={{ display: "flex", gap: 8, flexWrap: "wrap", width: "100%" }}>
+        <span style={{ width: "100%", fontSize: 11, color: cs.muted }}>Status / pemeriksaan</span>
+        {[
+          ["Semua", cs.muted],
+          ["Hari Ini", "#f97316"],
+          ["PENDING_APPROVAL", cs.accent],
+          ["UNPAID", cs.yellow],
+          ["OVERDUE", cs.red],
+          ["PARTIAL_PAID", "#06b6d4"],
+          ["PAID", cs.green],
+          ["Garansi", "#22d3ee"],
+          ["Tanpa Bukti", "#f43f5e"],
+        ].map(([s, col]) => {
+          const todayStr = getLocalDate();
+          // Badge pakai invoicesDataMerged (bukan invoicesData mentah) — sudah termasuk
+          // invoice outstanding lama yang kepotong limit 300-baris-terbaru, supaya angka
+          // di tombol tab konsisten dgn isi list yang muncul saat tab itu diklik.
+          const cntSource = invoicesDataMerged || invoicesData;
+          const tanpaBuktiCnt = cntSource.filter(i => i.status === "PAID" && i.total > 0 && !i.payment_proof_url && i.payment_proof_url !== "verified-no-proof").length;
+          const cnt = s === "Semua" ? cntSource.length
+            : s === "Hari Ini" ? cntSource.filter(inv => (inv.created_at || "").slice(0, 10) === todayStr).length
+              : s === "Garansi" ? garansiAktif.length
+                : s === "Tanpa Bukti" ? tanpaBuktiCnt
+                  : cntSource.filter(i => i.status === s).length;
+          const showBadge = s === "Garansi" && garansiKritis.length > 0;
+          const showTanpaBuktiBadge = s === "Tanpa Bukti" && tanpaBuktiCnt > 0;
+          return (
+            <button type="button" key={s} aria-pressed={invoiceFilter === s} onClick={() => { setInvoiceFilter(s); setInvoicePage(1); }}
+              style={{
+                padding: "8px 14px", minHeight: 40, borderRadius: 99, border: "1px solid " + (invoiceFilter === s ? col : cs.border),
+                background: invoiceFilter === s ? col + "22" : cs.card, color: invoiceFilter === s ? col : cs.muted,
+                cursor: "pointer", fontSize: 12, fontWeight: invoiceFilter === s ? 700 : 500, position: "relative"
+              }}>
+              {s === "Semua" ? "Semua" : s === "PENDING_APPROVAL" ? "Approval" : s === "PARTIAL_PAID" ? "💳 Partial" : s === "Garansi" ? "🛡️ Garansi" : s === "Tanpa Bukti" ? "⚠️ Tanpa Bukti" : s} ({cnt})
+              {showBadge && <span style={{ position: "absolute", top: -4, right: -4, background: "#ef4444", color: "#fff", borderRadius: 99, fontSize: 9, padding: "1px 5px", fontWeight: 800 }}>{garansiKritis.length}</span>}
+              {showTanpaBuktiBadge && <span style={{ position: "absolute", top: -4, right: -4, background: "#f43f5e", color: "#fff", borderRadius: 99, fontSize: 9, padding: "1px 5px", fontWeight: 800 }}>{tanpaBuktiCnt}</span>}
+            </button>
+          );
+        })}
       </div>
-    </details>
+      <label className="workspace-select-field">Dari tanggal<input aria-label="Invoice dari tanggal" type="date" value={invoiceDateFrom} onChange={e => { setInvoiceDateFrom(e.target.value); setInvoicePage(1); }} /></label>
+      <label className="workspace-select-field">Sampai tanggal<input aria-label="Invoice sampai tanggal" type="date" value={invoiceDateTo} onChange={e => { setInvoiceDateTo(e.target.value); setInvoicePage(1); }} /></label>
+      {searchInvoice.length >= 2 && <div style={{ width: "100%", color: cs.muted, fontSize: 11 }} role="status">{searchLoading ? "Mencari di seluruh arsip…" : "Termasuk hasil pencarian dari arsip invoice."}</div>}
+    </FilterPanel>
     <SectionHeading title="Daftar invoice" description="Tinjau rincian tagihan dan tindak lanjut pembayaran." aside={<span style={{ fontSize: 12, color: cs.muted }}>{filteredInv.length} invoice</span>} />
     {/* Group Payment banner — muncul jika ada customer multi-invoice */}
     {multiInvoiceCustomers.length > 0 && (currentUser?.role === "Owner" || currentUser?.role === "Admin") && setGroupPaymentCtx && (
