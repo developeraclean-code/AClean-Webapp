@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 
 const db = new PGlite();
+const agentType = process.env.AUDIT_AGENT_ID_TYPE === 'bigint' ? 'bigint' : 'uuid';
+const agentId = n => agentType === 'bigint' ? String(n) : uid(n);
 const uid = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
 let checks = 0;
 const equal = (a,b) => { assert.deepEqual(a,b); checks++; };
@@ -18,7 +20,7 @@ try {
       ('${uid(3)}','Finance',true),('${uid(4)}','Teknisi',true),('${uid(5)}','Helper',true),('${uid(6)}','Owner',false);
     CREATE TABLE audit_log(id bigint PRIMARY KEY, table_name text, row_id text, action text,
       changed_by text, changed_at timestamptz, before_data jsonb, after_data jsonb, diff_keys text[]);
-    CREATE TABLE agent_logs(id uuid PRIMARY KEY, action text, user_name text, created_at timestamptz, detail text, status text);
+    CREATE TABLE agent_logs(id ${agentType} PRIMARY KEY, action text, user_name text, created_at timestamptz, detail text, status text);
     CREATE TABLE invoices(id text PRIMARY KEY, total integer);
     CREATE TABLE orders(id text PRIMARY KEY, status text);
     CREATE TABLE invoice_payments(id text PRIMARY KEY, amount integer);
@@ -31,9 +33,9 @@ try {
       '{"id":"ORD","customer":"Customer 100%"}',NULL,NULL),
       (600,'invoices','INV-U','UPDATE','Admin','2026-12-29 17:00:00+00','{}',NULL,NULL),
       (601,'expenses','EXP','DELETE','Admin','2026-12-29 17:00:00+00','{}',NULL,NULL);
-    INSERT INTO agent_logs VALUES ('${uid(100)}','INVOICE_DELETED','Owner','2026-12-29 05:00:00+00','Customer: Tes | Invoice INV-1','WARNING'),
-      ('${uid(101)}','ADMIN_EDIT_GRATIS_APPROVED','Admin','2026-12-29 05:00:00+00','Customer: Gratis | Alasan: Normal','WARNING'),
-      ('${uid(102)}','TECHNICAL','System','2026-12-29 05:00:00+00','Customer: Rahasia','SUCCESS');`);
+    INSERT INTO agent_logs VALUES ('${agentId(100)}','INVOICE_DELETED','Owner','2026-12-29 05:00:00+00','Customer: Tes | Invoice INV-1','WARNING'),
+      ('${agentId(101)}','ADMIN_EDIT_GRATIS_APPROVED','Admin','2026-12-29 05:00:00+00','Customer: Gratis | Alasan: Normal','WARNING'),
+      ('${agentId(102)}','TECHNICAL','System','2026-12-29 05:00:00+00','Customer: Rahasia','SUCCESS');`);
   const migration = await readFile(new URL('../migrations/273_deleted_audit_review_and_purge.sql',import.meta.url),'utf8');
   await db.exec(migration); await db.exec(migration);
   const act = async (id,role='authenticated') => db.exec(`RESET ROLE; SELECT set_config('request.jwt.claim.sub','${id || ''}',false); SET ROLE ${role};`);
@@ -91,9 +93,9 @@ try {
   await denied(db.query("INSERT INTO deleted_audit_reviews VALUES ('audit_log','3',now(),$1)",[uid(1)]),'42501');
   await denied(db.query('DELETE FROM deleted_audit_events'),'42501');
   await denied(db.query('SELECT * FROM public.deleted_audit_rows()'),'42501');
-  await manage([uid(100)],'archive','agent_logs');
-  await manage([uid(100)],'delete','agent_logs',randomUUID(),'HAPUS 1');
-  await denied(manage([uid(102)],'archive','agent_logs'),'PT409');
+  await manage([agentId(100)],'archive','agent_logs');
+  await manage([agentId(100)],'delete','agent_logs',randomUUID(),'HAPUS 1');
+  await denied(manage([agentId(102)],'archive','agent_logs'),'PT409');
   await manage(['3'],'archive');
   // Ordinary source retention must remove the review marker; it must not leave growing orphan rows.
   await db.exec('RESET ROLE; DELETE FROM audit_log WHERE id=3;');

@@ -151,7 +151,7 @@ src/
     AraView.jsx            # AI chat assistant (ARA)
     CustomersView.jsx      # Customer management
     DashboardView.jsx      # Main dashboard — stats, team grid, chart
-    DeletedAuditView.jsx   # Owner archive/purge; migration 273 PENDING, see docs/DELETED_AUDIT_MANAGEMENT_2026-12-29.md
+    DeletedAuditView.jsx   # Owner archive/purge; migration 273 applied 29 Des 2026, see docs/DELETED_AUDIT_MANAGEMENT_2026-12-29.md
     ExpensesView.jsx       # Operational expenses
     InventoryView.jsx      # Inventory management + restock
     InvoiceView.jsx        # Invoice list, approval, payment
@@ -257,7 +257,7 @@ migrations/               # SQL migration files (run manually in Supabase SQL Ed
 271       # Applied VPS 26 Des 2026 — default nama customer kapital saat insert/edit; uji tiga peran kantor + penolakan staf di-rollback, identitas 1.850 customer lama utuh. Lihat docs/CUSTOMER_NAME_FORMAT_2026-12-26.md.
 272       # Applied VPS 29 Des 2026 sekitar 16.47 WIB — 20 fungsi konflik bisnis memakai PT409, mencegah retry tak terbatas PostgREST 14. ACL/owner/security tetap; fixture role nyata di-rollback. Lihat docs/INCIDENT_DATABASE_RETRY_2026-12-29.md.
 ```
-> **273 Pending (lokal, belum applied):** arsip/hapus audit Owner. Panduan: docs/DELETED_AUDIT_MANAGEMENT_2026-12-29.md. Nomor terbaru tetap periksa folder `migrations/`.
+> **273 Applied VPS 29 Des 2026, 21.18 WIB:** arsip/hapus audit Owner; fixture rollback dan role/lock checks PASS. Panduan: docs/DELETED_AUDIT_MANAGEMENT_2026-12-29.md. Nomor terbaru tetap periksa folder `migrations/`.
 
 > Migrasi baru: pakai skill `new-migration`; nomor = tertinggi + 1 (hati-hati nomor dobel seperti 122).
 
