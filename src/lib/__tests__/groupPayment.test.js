@@ -25,7 +25,7 @@ describe('atomic group payments',()=>{
     const sb=client({data:saved(),error:null});const req=make();expect((await handleGroupPayment(sb,req)).payment.id).toBe(1);
     expect(sb.rpc).toHaveBeenCalledExactlyOnceWith('record_group_payment_atomic',req);expect(sb.from).not.toHaveBeenCalled();
   });
-  it.each(['PGRST202','57014','P0001','42501'])('returns visible error %s without fallback or retry',async code=>{
+  it.each(['PGRST202','57014','P0001','42501','PT409'])('returns visible error %s without fallback or retry',async code=>{
     const sb=client({data:null,error:{code,message:'Test denial'}});await expect(handleGroupPayment(sb,make())).rejects.toThrow();
     expect(sb.rpc).toHaveBeenCalledTimes(1);expect(sb.from).not.toHaveBeenCalled();
   });
@@ -41,6 +41,7 @@ describe('atomic group payments',()=>{
     await expect(handleGroupPayment(client({data:saved(),error:null}),make({suggestionId:'proof'}))).rejects.toThrow();
   });
   it('does not mislabel timeout as missing migration',()=>{
+    expect(groupPaymentError({code:'PT409',message:'Invoice berubah; muat ulang'})).toBe('Invoice berubah; muat ulang');
     expect(groupPaymentError({code:'57014'})).not.toMatch(/Migrasi/);
     expect(groupPaymentError({code:'PGRST202'})).toMatch(/220/);
     expect(groupPaymentError({code:'23502',message:'null value in column "invoice_id" of relation "payments" violates not-null constraint'})).toMatch(/221/);

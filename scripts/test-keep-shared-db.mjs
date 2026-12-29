@@ -38,14 +38,30 @@ try {
   await act(null); assert.equal((await db.query('SELECT * FROM public.keep_notes')).rows.length, 0);
   const deletionSql = await readFile(new URL('../migrations/266_keep_delete_tombstone.sql', import.meta.url), 'utf8');
   await db.exec('RESET ROLE'); await db.exec(deletionSql); await db.exec(deletionSql);
+  // Exercise both ERRCODE spellings and ensure unrelated functions are untouched.
+  await db.exec(`CREATE FUNCTION public.approve_invoice_atomic(text,timestamptz) RETURNS void LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Invoice berubah' USING ERRCODE='40001'; END $$;
+    CREATE FUNCTION public.unrelated_serialization_fixture() RETURNS void LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'unrelated' USING ERRCODE='40001'; END $$;`);
+  const metadata = () => db.query(`SELECT oid,proowner,proacl,prosecdef,proconfig FROM pg_proc
+    WHERE pronamespace='public'::regnamespace AND proname IN ('save_keep_note','delete_keep_note','guard_deleted_keep_note','approve_invoice_atomic') ORDER BY oid`);
+  const before = await metadata();
+  const conflictSql = await readFile(new URL('../migrations/272_business_conflict_no_transaction_retry.sql', import.meta.url), 'utf8');
+  await db.exec(conflictSql); await db.exec(conflictSql);
+  assert.deepEqual((await metadata()).rows, before.rows);
+  const conflict = promise => assert.rejects(promise, error => error.code === 'PT409');
+  await conflict(db.query('SELECT public.approve_invoice_atomic(NULL,NULL)'));
+  await assert.rejects(db.query('SELECT public.unrelated_serialization_fixture()'), error => error.code === '40001');
   const remove = (noteId, version) => db.query('SELECT public.delete_keep_note($1,$2) AS result', [noteId, version]);
   await act(uid(3)); await assert.rejects(remove(id, 9), /Owner\/Admin/);
   await act(uid(1)); await assert.rejects(remove(id, 9), /Sampah/);
   await save(id, {title:'Hapus', section:'trash'}, 9, randomUUID());
-  await assert.rejects(remove(id, 9), /berubah/);
+  await conflict(remove(id, 9));
   assert.equal((await remove(id, 10)).rows[0].result.row.body.section, 'deleted');
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.keep_note_history WHERE note_id=$1', [id])).rows[0].n, 0);
-  await assert.rejects(save(id, {title:'stale'}, 10, randomUUID()), /pengguna lain/);
-  await assert.rejects(save(id, {title:'revived'}, 11, randomUUID()), /telah dihapus/);
-  console.log('PASS: role, save/replay, konflik, hapus dari sampah, dan anti-resurrect');
+  await conflict(save(id, {title:'stale'}, 10, randomUUID()));
+  await conflict(save(id, {title:'revived'}, 11, randomUUID()));
+  await conflict(save(randomUUID(), {title:'missing'}, 1, randomUUID()));
+  await conflict(remove(randomUUID(), 1));
+  console.log('PASS: role, save/replay, PT409 conflicts, unchanged ACL/security, idempotent migration, deletion and anti-resurrect');
 } finally { await db.close(); }

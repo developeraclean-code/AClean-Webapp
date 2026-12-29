@@ -67,7 +67,7 @@ export class KeepSharedStore {
     } catch (error) { result = { error }; }
     this.running.delete(id);
     if (result.error || !result.data?.row) {
-      this.failures.set(id, { id, message: result.error?.message || 'Respons simpan kosong', conflict: result.error?.code === '40001' });
+      this.failures.set(id, { id, message: result.error?.message || 'Respons simpan kosong', conflict: ['PT409', '40001'].includes(result.error?.code) });
       this.onChangeState();
       return;
     }

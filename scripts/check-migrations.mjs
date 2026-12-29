@@ -5,9 +5,10 @@
 // salah urut apply) atau GAP (nomor loncat → migrasi hilang/lupa commit).
 // Script ini menyorot masalah itu sebelum jadi bug.
 //
-// Jalankan: node scripts/check-migrations.mjs   (exit 1 bila ada nomor dobel)
+// Jalankan: node scripts/check-migrations.mjs   (exit 1 untuk nomor/error SQL baru)
 //           npm run check:migrations
-import { readdirSync } from "fs";
+import { readdirSync, readFileSync } from "fs";
+import { findRetryingBusinessErrors } from "./lib/business-conflict-sql.mjs";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 
@@ -37,6 +38,9 @@ const dupes = nums.filter(n => byNum.get(n).length > 1);
 const min = nums[0] ?? 0, max = nums[nums.length - 1] ?? 0;
 const gaps = [];
 for (let i = min; i <= max; i++) if (!byNum.has(i)) gaps.push(i);
+const retryErrors = files.filter(file => Number(file.match(/^(\d+)/)?.[1]) >= 272)
+  .flatMap(file => findRetryingBusinessErrors(readFileSync(join(DIR, file), 'utf8'))
+    .map(({ line }) => `${file}:${line}`));
 
 console.log(`\n${DIM}migrations/ — ${files.length} file, rentang ${min}–${max}${RESET}\n`);
 
@@ -68,7 +72,13 @@ if (gaps.length) {
 }
 
 console.log(`\n${DIM}Nomor migrasi berikutnya: ${GRN}${max + 1}${RESET}\n`);
+if (retryErrors.length) {
+  console.log(`${RED}✖ Konflik bisnis memicu retry PostgREST tanpa batas; gunakan PT409:${RESET}`);
+  retryErrors.forEach(location => console.log(`  ${location}`));
+} else {
+  console.log(`${GRN}✓ Migrasi 272+ tidak memunculkan ulang konflik bisnis 40001${RESET}`);
+}
 
-// Exit non-zero HANYA untuk dobel BARU / malformed (blocker CI). Dobel warisan &
-// gap = info/warning (backfill historis wajar meninggalkan gap; bukan error).
-process.exit(newDupes.length || malformed.length ? 1 : 0);
+// New duplicates, malformed names and retrying business conflicts block CI.
+// Historical duplicates and gaps remain informational.
+process.exit(newDupes.length || malformed.length || retryErrors.length ? 1 : 0);

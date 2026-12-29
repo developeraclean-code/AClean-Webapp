@@ -255,6 +255,7 @@ migrations/               # SQL migration files (run manually in Supabase SQL Ed
 220       # Applied 21 Okt 2026 — grup atomik/FK bigint + RLS header/proof untuk staf kantor aktif; checksum bisnis utuh, tanpa pelunasan historis.
 221       # Applied 21 Okt 2026 — header grup memakai invoice penerima alokasi pertama; CHECK metode diperluas sesuai UI/RPC, tanpa mengubah pembayaran historis.
 271       # Applied VPS 26 Des 2026 — default nama customer kapital saat insert/edit; uji tiga peran kantor + penolakan staf di-rollback, identitas 1.850 customer lama utuh. Lihat docs/CUSTOMER_NAME_FORMAT_2026-12-26.md.
+272       # Applied VPS 29 Des 2026 sekitar 16.47 WIB — 20 fungsi konflik bisnis memakai PT409, mencegah retry tak terbatas PostgREST 14. ACL/owner/security tetap; fixture role nyata di-rollback. Lihat docs/INCIDENT_DATABASE_RETRY_2026-12-29.md.
 ```
 > Sumber kebenaran nomor = folder `migrations/`, bukan daftar ini yang pernah tertinggal.
 

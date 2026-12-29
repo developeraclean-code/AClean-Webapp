@@ -22,7 +22,7 @@ async function rest(path, { method = 'GET', body } = {}) {
     const code = data?.code;
     if (code === '42501') throw fail(403, 'Akses voucher ditolak');
     if (code === 'P0002') throw fail(404, 'Invoice atau voucher tidak ditemukan');
-    if (['40001', '23505'].includes(code)) throw fail(409, 'Invoice atau voucher berubah; muat ulang dan validasi kembali');
+    if (['PT409', '40001', '23505'].includes(code)) throw fail(409, 'Invoice atau voucher berubah; muat ulang dan validasi kembali');
     if (['23514', '22023', '22P02'].includes(code)) {
       const known = /^(Voucher (sudah|bukan|tidak)|Invoice (sudah|dengan|tidak)|Persentase|Jumlah unit|Jenis voucher|Potongan|Rincian|Ringkasan|Payload|ID transaksi|Validasi hasil)/;
       throw fail(400, known.test(data?.message || '') ? data.message : 'Permintaan voucher tidak valid');

@@ -248,7 +248,7 @@ export function WeeklyScheduleNotesView({ currentUser, TODAY, ordersData = [], t
         const reportSaveError = async error => {
           savingGroups.current.delete(id);
           setCloudState("conflict");
-          setCloudHint(error.code === "40001" ? "Ada perubahan admin lain. Pilih apakah akan memuat versi terbaru atau mencoba simpan lagi." : `Belum tersimpan di backend: ${error.message}`);
+          setCloudHint(["PT409", "40001"].includes(error.code) ? "Ada perubahan admin lain. Pilih apakah akan memuat versi terbaru atau mencoba simpan lagi." : `Belum tersimpan di backend: ${error.message}`);
           const latest = await supabase.from("schedule_note_blocks").select("*").eq("id", id).maybeSingle();
           if (latest.data) queueRemoteChange(latest.data);
         };

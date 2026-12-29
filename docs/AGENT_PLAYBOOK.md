@@ -108,6 +108,7 @@ di satu jalur WAJIB dicerminkan di jalur satunya, lalu tes KEDUA jalur.
 
 ### E. Bugfix
 
+0. **Konflik bisnis bukan serialization failure.** Jangan `RAISE ... ERRCODE='40001'` untuk versi stale, idempotency key berbeda isi, atau status bisnis berubah. PostgREST 14 dapat mengulang transaksi itu tanpa batas dan memenuhi pool (insiden 29 Desember 2026). Gunakan `PT409`/HTTP 409; pertahankan draf dan tunggu keputusan pengguna, tanpa replay mutasi otomatis. Migrasi 272 memperbaiki fungsi yang sudah terpasang; `check:migrations` menolak pola raise ini pada migrasi 272+.
 1. **Reproduksi / temukan akar dulu** — jangan tambal gejala. Baca kode di sekitar bug, bukan cuma
    baris error. Sinyal yang mirip pola dikenal bisa punya akar berbeda.
 2. Fix di SEMUA jalur yang berbagi logika (cari duplikatnya via grep), bukan cuma jalur yang dilaporkan.
