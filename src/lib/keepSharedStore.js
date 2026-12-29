@@ -1,3 +1,22 @@
+// Retain unsaved writers across menu changes, scoped to this client and account.
+// Nothing is written to browser storage, and drafts never cross account scopes.
+const retainedDrafts = new WeakMap();
+export function acquireKeepSharedStore(client, account) {
+  const retained = retainedDrafts.get(client)?.get(account);
+  retainedDrafts.get(client)?.delete(account);
+  const store = retained || new KeepSharedStore(client);
+  store.suspended = false;
+  return store;
+}
+export function retainKeepSharedStore(client, account, store) {
+  store.onChange = null;
+  store.suspended = true;
+  clearTimeout(store.timer);
+  if (!store.pending.size && !store.running.size) return;
+  if (!retainedDrafts.has(client)) retainedDrafts.set(client, new Map());
+  retainedDrafts.get(client).set(account, store);
+}
+
 // Shared Keep writer. Server is authoritative; pending drafts remain in memory only.
 export class KeepSharedStore {
   constructor(client, onChange) {
@@ -11,6 +30,8 @@ export class KeepSharedStore {
     this.failures = new Map();
     this.timer = null;
     this.revision = 0;
+    this.loaded = false;
+    this.suspended = false;
     this.onChangeState = () => this.onChange?.({ notes: this.notes, pending: this.pending.size, pendingIds: [...this.pending.keys()], saved: Object.fromEntries(this.saved), failures: [...this.failures.values()] });
   }
   async load() {
@@ -36,6 +57,7 @@ export class KeepSharedStore {
     }).filter(Boolean);
     for (const [id] of this.pending) if (!rows.some(row => row.id === id) && local.has(id)) remote.push(local.get(id));
     this.notes = remote;
+    this.loaded = true;
     this.onChangeState();
   }
   save(next) {
@@ -52,10 +74,11 @@ export class KeepSharedStore {
     this.timer = setTimeout(() => this.flush(), 600);
   }
   async flush() {
+    clearTimeout(this.timer);
     await Promise.all([...this.pending.keys()].map(id => this.send(id)));
   }
   async send(id) {
-    if (this.running.has(id) || this.failures.has(id)) return;
+    if (this.suspended || this.running.has(id) || this.failures.has(id)) return;
     const pending = this.pending.get(id);
     if (!pending) return;
     const attempt = pending.attempt || { body: pending.latest, version: this.versions.get(id) || 0, mutation: crypto.randomUUID() };
@@ -78,7 +101,7 @@ export class KeepSharedStore {
     if (JSON.stringify(current.latest) === JSON.stringify(attempt.body)) this.pending.delete(id);
     else current.attempt = null;
     this.onChangeState();
-    if (this.pending.has(id)) await this.send(id);
+    if (this.pending.has(id) && !this.suspended) await this.send(id);
   }
   retry(id) { this.failures.delete(id); this.onChangeState(); return this.send(id); }
   async deletePermanent(id) {

@@ -70,6 +70,9 @@ jobs:
       - name: Run isolated resilience and payment tests
         run: npx playwright test --config=e2e/data-resilience.config.js
 
+      - name: Run isolated Keep autosave and draft recovery tests
+        run: npx playwright test --config=e2e/keep-sync.config.js
+
       - name: Run E2E tests
         run: npm run test:e2e
         env:

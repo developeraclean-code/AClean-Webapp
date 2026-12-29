@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { KeepSharedStore } from '../keepSharedStore.js';
+import { acquireKeepSharedStore, retainKeepSharedStore, KeepSharedStore } from '../keepSharedStore.js';
 
 function server(conflictCode = 'PT409') {
   const rows = new Map();
@@ -25,6 +25,38 @@ function server(conflictCode = 'PT409') {
 }
 
 describe('Keep shared storage', () => {
+  it('does not start queued mutations while detached and resumes only after reacquiring the same account', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = server(); const a = acquireKeepSharedStore(api.client, 'owner');
+      await a.load(); a.save([{ id: 'one', title: 'draf menunggu debounce' }]);
+      retainKeepSharedStore(api.client, 'owner', a);
+      await a.flush(); await vi.advanceTimersByTimeAsync(1000);
+      expect(api.requests).toHaveLength(0);
+      const resumed = acquireKeepSharedStore(api.client, 'owner');
+      await resumed.flush(); expect(api.requests).toHaveLength(1);
+      expect(api.rows.get('one').body.title).toBe('draf menunggu debounce');
+    } finally { vi.useRealTimers(); }
+  });
+  it('retains unsaved state and its mutation key per account/client without retaining a mounted callback', async () => {
+    const api = server(); const a = acquireKeepSharedStore(api.client, 'owner');
+    a.onChange = vi.fn(); await a.load(); api.failNext();
+    a.save([{ id: 'one', title: 'draf' }]); await a.flush();
+    const mutation = api.requests[0].p_mutation_id;
+    retainKeepSharedStore(api.client, 'owner', a);
+    expect(a.onChange).toBeNull();
+    expect(acquireKeepSharedStore(api.client, 'other')).not.toBe(a);
+    expect(acquireKeepSharedStore(server().client, 'owner')).not.toBe(a);
+    const resumed = acquireKeepSharedStore(api.client, 'owner');
+    expect(resumed).toBe(a); expect(resumed.loaded).toBe(true);
+    await resumed.load(); expect(resumed.notes[0].title).toBe('draf');
+    await resumed.retry('one'); expect(api.requests[1].p_mutation_id).toBe(mutation);
+  });
+  it('does not retain clean server snapshots after leaving a menu', async () => {
+    const api = server(); const a = acquireKeepSharedStore(api.client, 'owner');
+    await a.load(); retainKeepSharedStore(api.client, 'owner', a);
+    expect(acquireKeepSharedStore(api.client, 'owner')).not.toBe(a);
+  });
   it.each(['PT409', '40001'])('retains drafts on %s conflict and waits for an explicit user decision', async code => {
     const api = server(code); const a = new KeepSharedStore(api.client, vi.fn()); const b = new KeepSharedStore(api.client, vi.fn());
     await a.load(); a.save([{ id: 'one', title: 'awal' }]); await a.flush();
