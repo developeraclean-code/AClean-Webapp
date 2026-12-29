@@ -94,3 +94,22 @@ Seluruhnya memakai provider fiktif, bukan data produksi.
 Patch ini disiapkan untuk push ke `main` mengikuti alur Owner; deployment
 Coolify dilakukan manual oleh Owner. Jangan menyatakan patch draf sudah live
 sebelum build baru diverifikasi. Guard database migrasi 272 tidak diubah.
+
+## Verifikasi deployment dan koreksi CI — 29 Desember 2026, 19.09 WIB
+
+Health publik terverifikasi `healthy`, HTTP 200, build `6aaf215`, durasi 111 ms;
+DB/Auth `ok`. Ini memperbarui status deployment patch draf di atas.
+
+[Run E2E 52515907216](https://github.com/developeraclean-code/AClean-Webapp/actions/runs/52515907216)
+untuk commit tersebut gagal pada dua tes navigasi ponsel yang masih mengklik
+tab `📌 Keep`. Papan Catatan kini membuka Keep langsung, sehingga selektor lama
+timeout. Enam belas tes pada langkah itu lulus; langkah Keep terisolasi dan
+langkah E2E berikutnya belum dijalankan karena langkah sebelumnya gagal.
+Workflow Quality dan langkah build aplikasi pada run E2E berhasil.
+
+Koreksi tes menghapus klik tab yang sudah tidak tersedia sambil mempertahankan
+assertion halaman, editor, simpan, dan navigasi lain. Provider fiktif Keep kini
+mengembalikan waktu/aktor simpan, menyimpan hasil untuk polling, dan menegakkan
+versi/idempotensi. Konfigurasi Vite memakai resolusi package agar tes dapat
+dijalankan dari worktree dengan dependency pada direktori induk. Koreksi ini
+hanya tes, konfigurasi tes, dan dokumentasi; tidak membutuhkan redeploy aplikasi.

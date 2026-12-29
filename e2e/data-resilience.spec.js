@@ -8,6 +8,7 @@ const token = { access_token: `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub:
 
 async function fixture(page, { role = "Owner", orders = [], invoices = [], inventory = [], prices = [], keepNotes = [], suggestions = null, groupHandler = null, monthlyError = null } = {}) {
   const roleProfile = { ...profile, role };
+  const keepRows = new Map(keepNotes.map(row => [row.id, structuredClone(row)]));
   const state = { mode: "healthy", auth: "healthy", active: 0, peak: 0, failedReads: 0, authCalls: 0, profileLists: 0, invoiceReads: [], external: [], writes: [], errors: [], releaseAuth: null };
   page.on("pageerror", error => state.errors.push(error.message));
   await page.route("**/*", async route => {
@@ -37,7 +38,14 @@ async function fixture(page, { role = "Owner", orders = [], invoices = [], inven
         const result=await groupHandler(request.postDataJSON());return fulfill(result.body,result.status || 200);
       }
       if (table === 'get_dashboard_monthly_work_summary' && monthlyError) return fulfill(monthlyError,400);
-      if (table === "save_keep_note") { const args = request.postDataJSON(); return fulfill({ row: { id: args.p_id, body: args.p_body, version: 1 } }); }
+      if (table === "save_keep_note") {
+        const args = request.postDataJSON(), previous = keepRows.get(args.p_id);
+        if (previous?.last_mutation_id === args.p_mutation_id) return fulfill({ row: previous, replayed: true });
+        if ((previous?.version || 0) !== args.p_expected_version) return fulfill({ code: 'PT409', message: 'Catatan berubah' }, 409);
+        const row = { id: args.p_id, body: args.p_body, version: (previous?.version || 0) + 1,
+          last_mutation_id: args.p_mutation_id, updated_at: new Date().toISOString(), updated_by: roleProfile.name };
+        keepRows.set(row.id, row); return fulfill({ row });
+      }
       if (url.pathname.includes("/rpc/")) return fulfill(null);
       return fulfill([]);
     }
@@ -58,7 +66,7 @@ async function fixture(page, { role = "Owner", orders = [], invoices = [], inven
       if (table === "orders") return await fulfill(orders);
       if (table === "inventory") return await fulfill(inventory);
       if (table === "price_list") return await fulfill(prices);
-      if (table === "keep_notes") return await fulfill(keepNotes);
+      if (table === "keep_notes") return await fulfill([...keepRows.values()]);
       if (table === 'invoices') return await fulfill(invoices);
       if (table === "payment_suggestions") return await fulfill(suggestions || []);
       return await fulfill([]);
@@ -302,7 +310,6 @@ test("Owner can navigate Dashboard, Invoice and Keep on a narrow phone", async (
   const drawer = page.getByRole("button", { name: /Papan Catatan/ });
   await drawer.scrollIntoViewIfNeeded();
   await drawer.click();
-  await page.getByRole("button", { name: "📌 Keep" }).click();
   await expect(page.getByRole("heading", { name: "Catatan, dengan cara Anda." })).toBeVisible();
   await page.getByRole("button", { name: "＋ Buat catatan", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit catatan" });
@@ -333,7 +340,6 @@ test("Mobile cards remain compact and operational across owner menus", async ({ 
   const menu = page.getByRole("button", { name: "☰ Menu", exact: true });
   const open = async name => { await menu.click(); const target = page.getByRole("button", { name, exact: false }).last(); await target.scrollIntoViewIfNeeded(); await target.click(); };
   await open("Papan Catatan");
-  await page.getByRole("button", { name: "📌 Keep" }).click();
   const card = page.locator(".keep-card").first();
   await expect(card).toBeVisible();
   expect((await card.boundingBox()).height).toBeLessThan(300);
