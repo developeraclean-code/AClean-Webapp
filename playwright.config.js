@@ -19,7 +19,7 @@ const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 export default defineConfig({
   testDir: "./e2e",
   // These suites use their own local-only provider/port and run separately in CI.
-  testIgnore: ["**/data-resilience.spec.js", "**/keep-sync.spec.js"],
+  testIgnore: ["**/data-resilience.spec.js", "**/keep-sync.spec.js", "**/deleted-audit.spec.js"],
   timeout: 30000, // 30s per test — generous untuk slow PDF generation
   expect: {
     timeout: 5000,

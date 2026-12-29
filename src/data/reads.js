@@ -726,3 +726,7 @@ export const fetchKomplainSekitarPeriode = (supabase, periodStart, periodEnd, ha
     .lte("date", akhir.toISOString().slice(0, 10))
     .order("date");
 };
+
+// Deleted Audit: Owner-only RPC, exact counts and pagination before snapshots are sent.
+export const fetchDeletedAudit = (supabase, filters) =>
+  supabase.rpc("list_deleted_audit", filters);

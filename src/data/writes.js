@@ -320,3 +320,7 @@ export const voidUnpaidMaterialBonus = (supabase, id, reason, actor) =>
 
 export const deleteOrderBonus = (supabase, id) =>
   supabase.from("order_bonuses").delete().eq("id", id);
+
+// Explicit audit-only mutation; retain request_id for manual retry after a lost response.
+export const manageDeletedAudit = (supabase, request) =>
+  supabase.rpc("manage_deleted_audit", request);
