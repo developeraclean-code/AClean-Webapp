@@ -4,10 +4,11 @@ import { cs } from "../theme/cs.js";
 import { useAppContext } from "../context/AppContext.js";
 import { DEFAULT_BONUS_CATEGORIES } from "../constants/bonus.js";
 import { ORDER_DONE_STATUSES } from "../constants/status.js";
-import { isFieldOrderAssigned, isFieldReportAssigned } from "../lib/fieldReportWorkflow.js";
+import { buildTeamPerformance, isActiveFieldEmployee } from "../lib/teamPerformance.js";
+import { loadTeamPerformance } from "../data/teamPerformance.js";
+import TeamPerformanceDetails from "./TeamPerformanceDetails.jsx";
 import { employmentStatus, fmtTenure } from "../lib/employment.js";
 import { formatPhone } from "../lib/phone.js";
-import { scheduleEndDate } from "../lib/scheduleTime.js";
 import {
   detectBonusFromInvoice, bonusCandidateInfo,
   daysSinceBonusDate as daysSinceDate, effBonusStatus,
@@ -79,125 +80,35 @@ function fmtDate(d) {
   return new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 }
 
-// Akun yang dinonaktifkan (resign) tetap dipertahankan untuk histori order,
-// tetapi tidak boleh ikut KPI/SLA karyawan aktif.
-function isActiveFieldEmployee(employee) {
-  return employee?.active !== false && employee?.status !== "inactive";
-}
 // fullWeekBonusAmt/computeGross/kasbonOwed/kasbonSisa → src/lib/payroll.js
 // daysSinceDate/effBonusStatus (PENDING → ELIGIBLE otomatis 30 hari) → src/lib/bonus.js
 
-function TeknisiAdminView({ teknisiData, setTeknisiData, ordersData, laporanReports, setEditTeknisi, setNewTeknisiForm, setModalTeknisi, openWA, invoicesData, bonusCategories = [], setBonusCategories, BONUS_LABELS = {}, BONUS_DEFAULTS = {} }) {
+function TeknisiAdminView({ teknisiData, setTeknisiData, ordersData, setEditTeknisi, setNewTeknisiForm, setModalTeknisi, openWA, invoicesData, bonusCategories = [], setBonusCategories, BONUS_LABELS = {}, BONUS_DEFAULTS = {} }) {
   // Fase 1: primitif global dari AppContext.
   const { currentUser, supabase, showConfirm, showNotif, addAgentLog, TODAY } = useAppContext();
 const [activeTab, setActiveTab] = useState("tim"); // "tim" | "sla" | "gaji"
-// GAP-11: Rekap performa per teknisi
-const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-const orderById = new Map(ordersData.map(order => [order.id, order]));
-const perfMap = {};
-teknisiData.forEach(t => {
-  const jobsMinggu = ordersData.filter(o =>
-    isFieldOrderAssigned(o, t.name) && (o.date || "") >= weekAgo
-  );
-  const jobsBulan = ordersData.filter(o =>
-    isFieldOrderAssigned(o, t.name) && (o.date || "") >= monthAgo
-  );
-  const laporanMinggu = laporanReports.filter(r =>
-    isFieldReportAssigned(r, orderById.get(r.job_id), t.name) && (r.submitted_at || r.submitted || "") >= weekAgo
-  );
-  const revisi = laporanReports.filter(r =>
-    isFieldReportAssigned(r, orderById.get(r.job_id), t.name) && r.status === "REVISION"
-  ).length;
-  // Job stuck: DISPATCHED/ON_SITE tapi belum ada laporan & sudah lewat jam selesai
-  const stuck = ordersData.filter(o =>
-    isFieldOrderAssigned(o, t.name) &&
-    ["DISPATCHED", "ON_SITE"].includes(o.status) &&
-    o.date < TODAY &&
-    !laporanReports.some(r => r.job_id === o.id) &&
-    !invoicesData.some(i => i.job_id === o.id)
-  ).length;
-  const selesai = jobsMinggu.filter(o =>
-    ["COMPLETED", "REPORT_SUBMITTED", "INVOICE_APPROVED", "INVOICE_CREATED", "PAID"].includes(o.status)
-  ).length;
-  // GAP-11: Hitung laporan terlambat (ada laporan tapi > 2 jam setelah time_end)
-  const laporanTerlambat = laporanMinggu.filter(r => {
-    const order = ordersData.find(o => o.id === r.job_id || o.id === r.order_id);
-    if (!order || !order.time_end || !r.submitted_at) return false;
-    const endDate = scheduleEndDate(order.date, order.time, order.time_end) || order.date;
-    const endMs = new Date((endDate || "") + "T" + (order.time_end || "17:00") + ":00").getTime();
-    const subMs = new Date(r.submitted_at).getTime();
-    return subMs > (endMs + 2 * 60 * 60 * 1000); // > 2 jam setelah selesai
-  }).length;
-  perfMap[t.name] = {
-    jobsMinggu: jobsMinggu.length, selesai, revisi, stuck,
-    jobsBulan: jobsBulan.length,
-    laporanMinggu: laporanMinggu.length,
-    onTime: laporanMinggu.length - laporanTerlambat,
-    terlambat: laporanTerlambat,
-    avgJobPerDay: +(jobsMinggu.length / 7).toFixed(1),
-  };
-});
-
-// ── SLA Calculations (dipakai di tab SLA) ──
-const slaData = teknisiData.filter(isActiveFieldEmployee).map(t => {
-  const allOrders = ordersData.filter(o => isFieldOrderAssigned(o, t.name));
-  const completed = allOrders.filter(o => ["COMPLETED","REPORT_SUBMITTED","INVOICE_APPROVED","INVOICE_CREATED","PAID"].includes(o.status));
-  const thisMonth = new Date().toISOString().slice(0, 7);
-  const completedThisM = completed.filter(o => (o.date || "").startsWith(thisMonth));
-
-  // Avg waktu submit laporan (submitted_at - order.date) dalam jam
-  const laporanWithTime = laporanReports.filter(r => {
-    const o = allOrders.find(o => o.id === r.job_id || o.id === r.order_id);
-    return o && r.submitted_at && o.date;
-  });
-  const avgSubmitHours = laporanWithTime.length > 0
-    ? laporanWithTime.reduce((s, r) => {
-        const o = allOrders.find(o => o.id === r.job_id || o.id === r.order_id);
-        const diffH = (new Date(r.submitted_at) - new Date(o.date + "T08:00:00")) / 3600000;
-        return s + Math.max(0, diffH);
-      }, 0) / laporanWithTime.length
-    : null;
-
-  // Komplain rate: order status COMPLAINT / total
-  const komplainCount = allOrders.filter(o => o.status === "COMPLAINT" || o.service === "Complain").length;
-  const komplainRate = allOrders.length > 0 ? Math.round(komplainCount / allOrders.length * 100) : 0;
-
-  // Free repair rate (invoice gratis / total invoice)
-  const allInv = (invoicesData || []).filter(i => i.teknisi === t.name);
-  const freeInv = allInv.filter(i => i.status === "GRATIS" || i.gratis === true || (i.total || 0) === 0);
-  const freeRate = allInv.length > 0 ? Math.round(freeInv.length / allInv.length * 100) : 0;
-
-  // On-time laporan: submit < 24 jam setelah order.date
-  const onTimeCount = laporanWithTime.filter(r => {
-    const o = allOrders.find(o => o.id === r.job_id || o.id === r.order_id);
-    const diffH = (new Date(r.submitted_at) - new Date(o.date + "T08:00:00")) / 3600000;
-    return diffH <= 24;
-  }).length;
-  const onTimeRate = laporanWithTime.length > 0 ? Math.round(onTimeCount / laporanWithTime.length * 100) : null;
-
-  // Skor SLA (0-100): komponen weighted
-  const completionRate = allOrders.length > 0 ? Math.round(completed.length / allOrders.length * 100) : 0;
-  const slaScore = Math.round(
-    (completionRate * 0.4) +
-    ((onTimeRate ?? 50) * 0.3) +
-    (Math.max(0, 100 - komplainRate * 5) * 0.2) +
-    (Math.max(0, 100 - freeRate * 4) * 0.1)
-  );
-
-  return {
-    name: t.name, role: t.role, id: t.id, status: t.status,
-    totalOrders: allOrders.length,
-    completedThisM: completedThisM.length,
-    completionRate,
-    avgSubmitHours,
-    onTimeRate,
-    komplainRate,
-    freeRate,
-    slaScore,
-    laporanCount: laporanWithTime.length,
-  };
-}).sort((a, b) => b.slaScore - a.slaScore);
+const [performanceMonth, setPerformanceMonth] = useState(() => TODAY.slice(0, 7));
+const [performanceSource, setPerformanceSource] = useState({ orders: [], reports: [], invoices: [] });
+const [performanceLoading, setPerformanceLoading] = useState(true);
+const [performanceError, setPerformanceError] = useState('');
+const performanceGeneration = useRef(0);
+const loadPerformance = useCallback(async () => {
+  const generation = ++performanceGeneration.current;
+  setPerformanceLoading(true); setPerformanceError('');
+  try {
+    const source = await loadTeamPerformance(supabase, performanceMonth, TODAY);
+    if (generation === performanceGeneration.current) setPerformanceSource(source);
+  } catch (error) {
+    if (generation === performanceGeneration.current) setPerformanceError(error.message || 'Data performa gagal dimuat');
+  } finally {
+    if (generation === performanceGeneration.current) setPerformanceLoading(false);
+  }
+}, [supabase, performanceMonth, TODAY]);
+useEffect(() => { loadPerformance(); return () => { performanceGeneration.current++; }; }, [loadPerformance]);
+const performanceReady = !performanceLoading && !performanceError;
+const performance = useMemo(() => buildTeamPerformance({ ...performanceSource, employees: teknisiData, month: performanceMonth, today: TODAY }), [performanceSource, teknisiData, performanceMonth, TODAY]);
+const perfMap = Object.fromEntries(performance.employees.map(employee => [employee.name, employee]));
+const slaData = performance.employees.filter(isActiveFieldEmployee).sort((a, b) => (b.slaScore ?? -1) - (a.slaScore ?? -1));
 
 return (
   <div style={{ display: "grid", gap: 16 }}>
@@ -215,22 +126,31 @@ return (
       ))}
     </div>
 
+    {activeTab !== "gaji" && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', color: cs.muted, fontSize: 12 }}>
+      <label>Periode Performa & SLA <input aria-label="Bulan performa dan SLA" type="month" value={performanceMonth} onChange={event => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value) && event.target.value !== performanceMonth) { setPerformanceMonth(event.target.value); setPerformanceLoading(true); } }} style={{ padding: 7, background: cs.surface, color: cs.text, border: '1px solid ' + cs.border, borderRadius: 7 }} /></label>
+      <button onClick={loadPerformance} disabled={performanceLoading} style={{ padding: 7, background: cs.surface, color: cs.text, border: '1px solid ' + cs.border, borderRadius: 7, cursor: 'pointer' }}>Refresh</button>
+      <span>Tanggal job · WIB · batal/jadwal ulang dikecualikan dari KPI</span>
+      {performanceLoading && <span role="status">Memuat data lengkap periode…</span>}
+      {performanceError && <div role="alert" style={{ color: cs.red }}>Data belum lengkap: {performanceError}. Coba Refresh.</div>}
+    </div>}
+
     {/* ── TAB: SLA TRACKING ── */}
-    {activeTab === "sla" && (() => {
-      const getScoreColor = s => s >= 80 ? cs.green : s >= 60 ? cs.yellow : cs.red;
-      const getScoreBadge = s => s >= 80 ? "🏆 Excellent" : s >= 60 ? "👍 Good" : s >= 40 ? "⚠️ Perlu Perhatian" : "🚨 Kritis";
+    {activeTab === "sla" && performanceReady && (() => {
+      const getScoreColor = s => s == null ? cs.muted : s >= 80 ? cs.green : s >= 60 ? cs.yellow : cs.red;
+      const getScoreBadge = s => s == null ? "Belum ada sampel" : s >= 80 ? "🏆 Excellent" : s >= 60 ? "👍 Good" : s >= 40 ? "⚠️ Perlu Perhatian" : "🚨 Kritis";
 
       // Summary stats
-      const avgScore = slaData.length > 0 ? Math.round(slaData.reduce((s, d) => s + d.slaScore, 0) / slaData.length) : 0;
-      const topPerformer = slaData[0];
-      const needAttention = slaData.filter(d => d.slaScore < 60);
+      const scored = slaData.filter(d => d.slaScore != null);
+      const avgScore = scored.length ? Math.round(scored.reduce((s, d) => s + d.slaScore, 0) / scored.length) : null;
+      const topPerformer = scored[0];
+      const needAttention = scored.filter(d => d.slaScore < 60);
 
       return (
         <div style={{ display: "grid", gap: 14 }}>
           {/* Summary Banner */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10 }}>
             {[
-              { icon: "⭐", label: "Avg SLA Score", value: avgScore + "/100", color: getScoreColor(avgScore) },
+              { icon: "⭐", label: "Avg SLA Score", value: avgScore == null ? "—" : avgScore + "/100", color: getScoreColor(avgScore) },
               { icon: "🏆", label: "Top Performer", value: topPerformer?.name?.split(" ")[0] || "—", color: cs.green },
               { icon: "⚠️", label: "Perlu Perhatian", value: needAttention.length + " teknisi", color: needAttention.length > 0 ? cs.red : cs.muted },
             ].map(k => (
@@ -265,12 +185,13 @@ return (
                       <circle cx={26} cy={26} r={20} fill="none" stroke={scoreCol} strokeWidth={4}
                         strokeDasharray={`${strokeDash} ${circumference}`} strokeLinecap="round" style={{ transition: "stroke-dasharray 0.6s ease" }} />
                     </svg>
-                    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13, color: scoreCol }}>{d.slaScore}</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13, color: scoreCol }}>{d.slaScore ?? "—"}</div>
                   </div>
                   <div>
                     <div style={{ fontWeight: 800, fontSize: 15, color: cs.text }}>{d.name}</div>
-                    <div style={{ fontSize: 11, color: cs.muted }}>{d.role} · {d.totalOrders} total order</div>
-                    <div style={{ fontSize: 11, color: scoreCol, fontWeight: 700, marginTop: 2 }}>SLA Score: {d.slaScore}/100</div>
+                    <div style={{ fontSize: 11, color: cs.muted }}>{d.role} · {d.totalOrders} job bulan ini · {d.dueCount} sudah lewat jadwal</div>
+                    <div style={{ fontSize: 11, color: scoreCol, fontWeight: 700, marginTop: 2 }}>SLA Score: {d.slaScore == null ? "Belum ada sampel" : d.slaScore + "/100"}</div>
+                    <div style={{ fontSize: 10, color: cs.muted }}>{d.laporanCount} sampel laporan · {d.missingReports} belum masuk lewat tenggat · {d.unknownTimeCount} waktu tidak lengkap</div>
                   </div>
                 </div>
 
@@ -279,7 +200,7 @@ return (
                   {/* Completion Rate */}
                   <div style={{ background: cs.surface, borderRadius: 10, padding: "10px 12px" }}>
                     <div style={{ fontSize: 10, color: cs.muted, marginBottom: 4 }}>✅ Completion Rate</div>
-                    <div style={{ fontWeight: 800, fontSize: 18, color: d.completionRate >= 80 ? cs.green : d.completionRate >= 50 ? cs.yellow : cs.red }}>{d.completionRate}%</div>
+                    <div style={{ fontWeight: 800, fontSize: 18, color: d.completionRate >= 80 ? cs.green : d.completionRate >= 50 ? cs.yellow : cs.red }}>{d.completionRate == null ? "—" : d.completionRate + "%"}</div>
                     <div style={{ height: 4, background: cs.border, borderRadius: 99, marginTop: 6, overflow: "hidden" }}>
                       <div style={{ height: "100%", width: d.completionRate + "%", background: d.completionRate >= 80 ? cs.green : d.completionRate >= 50 ? cs.yellow : cs.red, borderRadius: 99 }} />
                     </div>
@@ -296,7 +217,7 @@ return (
                           <div style={{ height: "100%", width: d.onTimeRate + "%", background: d.onTimeRate >= 80 ? cs.green : d.onTimeRate >= 50 ? cs.yellow : cs.red, borderRadius: 99 }} />
                         </div>
                         <div style={{ fontSize: 10, color: cs.muted, marginTop: 4 }}>
-                          {d.avgSubmitHours !== null ? "Avg " + Math.round(d.avgSubmitHours) + "j setelah order" : d.laporanCount + " laporan"}
+                          {d.avgSubmitHours !== null ? "Avg " + Math.round(d.avgSubmitHours) + "j setelah akhir jadwal" : d.laporanCount + " sampel"}
                         </div>
                       </>
                     ) : (
@@ -307,27 +228,28 @@ return (
                   {/* Komplain Rate */}
                   <div style={{ background: cs.surface, borderRadius: 10, padding: "10px 12px" }}>
                     <div style={{ fontSize: 10, color: cs.muted, marginBottom: 4 }}>😤 Komplain Rate</div>
-                    <div style={{ fontWeight: 800, fontSize: 18, color: d.komplainRate === 0 ? cs.green : d.komplainRate <= 5 ? cs.yellow : cs.red }}>{d.komplainRate}%</div>
-                    <div style={{ fontSize: 10, color: cs.muted, marginTop: 6 }}>{d.komplainRate === 0 ? "Tidak ada komplain 🎉" : "Perlu monitoring"}</div>
+                    <div style={{ fontWeight: 800, fontSize: 18, color: d.komplainRate === 0 ? cs.green : d.komplainRate <= 5 ? cs.yellow : cs.red }}>{d.komplainRate == null ? "—" : d.komplainRate + "%"}</div>
+                    <div style={{ fontSize: 10, color: cs.muted, marginTop: 6 }}>{d.komplainRate == null ? "Belum ada sampel" : d.komplainRate === 0 ? "Tidak ada kunjungan komplain" : "Kunjungan komplain; periksa asal pekerjaan"}</div>
                   </div>
 
                   {/* Free Repair Rate */}
                   <div style={{ background: cs.surface, borderRadius: 10, padding: "10px 12px" }}>
-                    <div style={{ fontSize: 10, color: cs.muted, marginBottom: 4 }}>🔧 Free Repair Rate</div>
-                    <div style={{ fontWeight: 800, fontSize: 18, color: d.freeRate === 0 ? cs.green : d.freeRate <= 10 ? cs.yellow : cs.red }}>{d.freeRate}%</div>
-                    <div style={{ fontSize: 10, color: cs.muted, marginTop: 6 }}>{d.freeRate === 0 ? "Tidak ada garansi klaim 🎉" : d.freeRate + "% invoice gratis"}</div>
+                    <div style={{ fontSize: 10, color: cs.muted, marginBottom: 4 }}>🔧 Perbaikan Gratis</div>
+                    <div style={{ fontWeight: 800, fontSize: 18, color: d.freeRate === 0 ? cs.green : d.freeRate <= 10 ? cs.yellow : cs.red }}>{d.freeRate == null ? "—" : d.freeRate + "%"}</div>
+                    <div style={{ fontSize: 10, color: cs.muted, marginTop: 6 }}>{d.freeRate == null ? "Belum ada invoice aktif tertaut" : d.freeRate + "% invoice bertanda perbaikan gratis"}</div>
                   </div>
                 </div>
               </div>
             );
           })}
 
+          <div style={{ fontSize: 12, color: cs.muted }}>Sampel bulan ini: {slaData.reduce((sum, row) => sum + row.unknownTimeCount, 0)} penugasan dengan waktu tidak lengkap; {slaData.reduce((sum, row) => sum + row.missingReports, 0)} penugasan belum mengirim laporan setelah tenggat. Satu job tim tercatat pada setiap anggotanya.</div>
           {/* Metodologi */}
           <div style={{ background: cs.surface, border: "1px solid " + cs.border, borderRadius: 10, padding: "12px 16px" }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: cs.muted, marginBottom: 6 }}>ℹ️ Metodologi Skor SLA</div>
             <div style={{ fontSize: 10, color: cs.muted, lineHeight: 1.7 }}>
               Skor 0–100 dihitung dari: <strong style={{ color: cs.text }}>Completion Rate</strong> (40%) + <strong style={{ color: cs.text }}>Laporan Tepat Waktu</strong> (30%) + <strong style={{ color: cs.text }}>Komplain Rate</strong> (20%) + <strong style={{ color: cs.text }}>Free Repair Rate</strong> (10%).
-              Tepat waktu = laporan disubmit dalam 24 jam sejak order dibuat.
+              Semua metrik mengikuti bulan tanggal job yang dipilih dan hanya jadwal yang sudah lewat. Tepat waktu = laporan masuk maksimal 24 jam setelah akhir jadwal (jam mulai jika akhir tidak tersedia), termasuk jadwal lintas tengah malam. Laporan yang belum masuk setelah tenggat dihitung terlambat; waktu tidak lengkap dikecualikan dari sampel. Bobot metrik tanpa sampel dibagikan proporsional ke metrik yang tersedia. Komplain dihitung sebagai kunjungan tim, bukan bukti kesalahan teknisi. Perbaikan gratis memakai penanda invoice, bukan sekadar total Rp0.
             </div>
           </div>
         </div>
@@ -335,21 +257,16 @@ return (
     })()}
 
     {/* ── TAB: TIM & PERFORMA ── */}
-    {activeTab === "tim" && <>
+    {activeTab === "tim" && performanceReady && <>
     {/* GAP-7: Banner stuck jobs */}
     {(() => {
-      const stuckList = ordersData.filter(o =>
-        ["DISPATCHED", "ON_SITE"].includes(o.status) &&
-        o.date < TODAY &&
-        !laporanReports.some(r => r.job_id === o.id) &&
-        !invoicesData.some(i => i.job_id === o.id)
-      );
+      const stuckList = [...new Map(performance.employees.filter(isActiveFieldEmployee).flatMap(employee => employee.stuckJobs).map(order => [order.id, order])).values()];
       if (stuckList.length === 0) return null;
       return (
         <div style={{ background: cs.red + "15", border: "1px solid " + cs.red + "33", borderRadius: 10, padding: "10px 14px", display: "flex", gap: 10, alignItems: "center" }}>
           <span style={{ fontSize: 16 }}>⚠️</span>
           <div>
-            <div style={{ fontWeight: 700, color: cs.red, fontSize: 13 }}>{stuckList.length} job belum ada laporan (sudah lewat hari)</div>
+            <div style={{ fontWeight: 700, color: cs.red, fontSize: 13 }}>{stuckList.length} job belum ada laporan (sudah lewat jadwal)</div>
             <div style={{ fontSize: 11, color: cs.muted }}>{stuckList.map(o => `${o.id} (${o.teknisi})`).join(", ")}</div>
           </div>
         </div>
@@ -389,7 +306,7 @@ return (
                   </div>
                 );
               })()}
-              <div>🔧 {ordersData.filter(o => isFieldOrderAssigned(o, t.name) && o.date === TODAY).length} job hari ini</div>
+              <div>🔧 {perf.jobsHari || 0} job hari ini (periode terpilih)</div>
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 6 }}>
                 {t.skills.map(s => <span key={s} style={{ background: cs.accent + "18", color: cs.accent, fontSize: 9, padding: "2px 6px", borderRadius: 4, fontWeight: 600 }}>{s}</span>)}
               </div>
@@ -397,7 +314,7 @@ return (
             {/* GAP-11: Rekap performa minggu ini */}
             <div style={{ borderTop: "1px solid " + cs.border, paddingTop: 8, marginBottom: 10, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
               <div style={{ fontSize: 10, color: cs.muted }}>📅 7 hari</div>
-              <div style={{ fontSize: 10, color: cs.muted }}>📅 30 hari</div>
+              <div style={{ fontSize: 10, color: cs.muted }}>📅 {fmtMonth(performanceMonth)}</div>
               <div style={{ fontSize: 13, fontWeight: 700, color: cs.text }}>{perf.jobsMinggu || 0} job</div>
               <div style={{ fontSize: 13, fontWeight: 700, color: cs.text }}>{perf.jobsBulan || 0} job</div>
               <div style={{ fontSize: 10, color: cs.green }}>✅ {perf.selesai || 0} selesai</div>
@@ -420,19 +337,21 @@ return (
       })}
     </div>
 
+    <TeamPerformanceDetails performance={performance} today={TODAY} />
+
     {/* GAP-11: Tabel Rekap Performa Mingguan — Enhanced */}
     {(() => {
       // Hitung ranking: siapa top performer minggu ini
-      const perfList = teknisiData.map(t => ({ ...t, p: perfMap[t.name] || {} }));
+      const perfList = teknisiData.filter(isActiveFieldEmployee).map(t => ({ ...t, p: perfMap[t.name] || {} }));
       const maxJobs = Math.max(...perfList.map(t => t.p.jobsMinggu || 0), 1);
       const rankedByJob = [...perfList].sort((a, b) => (b.p.jobsMinggu || 0) - (a.p.jobsMinggu || 0));
       const topName = rankedByJob[0]?.name;
       return (
         <div style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 14, padding: 16, marginTop: 4 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <div style={{ fontWeight: 700, fontSize: 14, color: cs.text }}>📊 Rekap Performa Tim — 7 Hari Terakhir</div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: cs.text }}>📊 Rekap Performa Tim — 7 hari s.d. {performance.period.through}</div>
             <div style={{ fontSize: 11, color: cs.muted }}>
-              Total job: <strong style={{ color: cs.accent }}>{perfList.reduce((a, t) => a + (t.p.jobsMinggu || 0), 0)}</strong>
+              Penugasan anggota: <strong style={{ color: cs.accent }}>{perfList.reduce((a, t) => a + (t.p.jobsMinggu || 0), 0)}</strong>
               &nbsp;·&nbsp;Stuck: <strong style={{ color: cs.red }}>{perfList.reduce((a, t) => a + (t.p.stuck || 0), 0)}</strong>
             </div>
           </div>
@@ -747,14 +666,14 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   const [dailyRules, setDailyRules] = useState(null);
   const [dailyRulesError, setDailyRulesError] = useState('');
   useEffect(() => {
-    if (subTab !== 'komisi' && subTab !== 'setting') return;
+    if (!['komisi', 'rekap', 'setting'].includes(subTab)) return;
     let cancelled = false;
     setDailyRules(null); setDailyRulesError('');
     loadDailyTeamRules(supabase).then(value => { if (!cancelled) setDailyRules(value); }).catch(error => { if (!cancelled) setDailyRulesError(error?.message || 'Tarif bonus gagal dimuat'); });
     return () => { cancelled = true; };
   }, [subTab, supabase]);
   useEffect(() => {
-    if (subTab !== "komisi" || bonusMonth < "2026-11" || !periodOrders.length) {
+    if (!["komisi", "rekap"].includes(subTab) || bonusMonth < "2026-11" || !periodOrders.length) {
       setDailyHistorical({ loading: false, suggestions: {}, error: "" }); return;
     }
     let cancelled = false;
@@ -831,7 +750,8 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
   // Rekap bulanan siap-cetak (dibangun dari data yang sama dengan tab Komisi).
   const bonusRekap = useMemo(() => buildBonusRekap({
     month: bonusMonth, bonuses, orders: periodOrders, invMap: periodInvMap, bonusCategories, billingBases: periodBillingBases,
-  }), [bonusMonth, bonuses, periodOrders, periodInvMap, bonusCategories, periodBillingBases]);
+    dailyPreview, dailyReviewPending: bonusMonth >= "2026-11" && (!dailyPreview || dailyHistorical.loading || Boolean(dailyRulesError)),
+  }), [bonusMonth, bonuses, periodOrders, periodInvMap, bonusCategories, periodBillingBases, dailyPreview, dailyHistorical.loading, dailyRulesError]);
 
   // Sync localBonus dari payrollRows setiap kali rows berubah
   useEffect(() => {
@@ -2080,7 +2000,9 @@ function GajiTab({ teknisiData, setTeknisiData, ordersData, invoicesData, curren
           setBonusMonth={setBonusMonth}
           addMonths={addMonths}
           todayYearMonth={todayYearMonth}
-          loading={loadingBonus}
+          loading={loadingBonus || (bonusMonth >= "2026-11" && (dailyHistorical.loading || (!dailyRules && !dailyRulesError)))}
+          error={bonusLoadError}
+          reviewError={dailyRulesError || dailyHistorical.error}
           onReload={loadBonuses}
           showNotif={showNotif}
           addAgentLog={addAgentLog}

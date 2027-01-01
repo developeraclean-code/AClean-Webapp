@@ -9,6 +9,7 @@
 
 import { detectBonusFromInvoice, bonusCandidateInfo, orderTeknisi, orderHelper, effBonusStatus } from "./bonus.js";
 import { buildBonusBillingBases, scopedBonusInvoice } from "./bonusBilling.js";
+import { dailyTeamBonusPolicy } from "./dailyTeamBonusPolicy.js";
 
 export const REKAP_STATUS_LABELS = {
   PENDING:  "Dalam Warranty",
@@ -23,6 +24,10 @@ export const EXCLUDE_LABELS = {
   NO_CRITERIA:"Tidak memenuhi kriteria bonus",
   VOID:       "Bonus di-void",
   BILLING_REVIEW: "Dasar invoice per job perlu ditinjau",
+  MULTI_HARI: "Job bertanda lintas hari",
+  DAILY_BELUM_INPUT: "Kandidat omzet tim — belum disimpan",
+  DAILY_REVIEW: "Omzet tim / HPP perlu ditinjau",
+  PAYMENT_PENDING: "Invoice belum lunas / belum tersedia",
 };
 
 export function fmtMonthLabel(ym) {
@@ -45,11 +50,15 @@ function rp(n) { return "Rp " + Number(n || 0).toLocaleString("id-ID"); }
  * @param {object} p.invMap           { invoiceId: { id, total, materials_detail } }
  * @param {Array}  p.bonusCategories  kategori bonus aktif (untuk label + deteksi material)
  */
-export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {}, bonusCategories = [], billingBases = null }) {
+export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {}, bonusCategories = [], billingBases = null, dailyPreview = null, dailyReviewPending = false }) {
   const labels = { daily_team: "Bonus Omzet Harian Tim", ...Object.fromEntries(bonusCategories.map(c => [c.id, c.label])) };
   const orderMap = Object.fromEntries(orders.map(o => [o.id, o]));
+  const memberKey = names => JSON.stringify([...new Set((names || []).map(name => String(name).trim().toLowerCase()))].sort());
+  const savedDaily = new Set(bonuses.filter(bonus => bonus.bonus_type === 'daily_team' && effBonusStatus(bonus) !== 'VOID').map(bonus => `${bonus.order_date}:${memberKey(bonus.team_members)}`));
+  const dailyReviews = (dailyPreview?.allGroups || []).filter(group => !savedDaily.has(`${group.date}:${memberKey(group.members)}`) && dailyTeamBonusPolicy(group) === 'review');
 
   const bases = billingBases || buildBonusBillingBases({ orders, invoices: Object.values(invMap) });
+  const dailyByJob = new Map((dailyPreview?.allGroups || []).flatMap(group => group.jobs.filter(job => !job.excluded).map(job => [job.id, group])));
   const invOf = o => scopedBonusInvoice(bases[o?.id]);
   const totalOf = o => bases[o?.id]?.resolved ? Number(bases[o.id].total) : null;
   const billingInfo = o => {
@@ -175,6 +184,34 @@ export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {},
     // Sudah tercatat lewat baris VOID di atas? (dismissed sentinel ditangani terpisah)
     if (excluded.some(e => e.orderId === o.id && e.kategori === "VOID")) continue;
 
+    let kategori = dis ? "DISMISSED" : (!bases[o.id]?.resolved && bases[o.id]?.invoiceId ? "BILLING_REVIEW" : (cand.eligible ? "BELUM_INPUT" : (cand.multiDay ? "MULTI_HARI" : "NO_CRITERIA")));
+    let alasan = dis
+      ? (dis.void_reason || dis.note || "Ditandai manual tidak dapat bonus")
+      : (!bases[o.id]?.resolved && bases[o.id]?.invoiceId ? bases[o.id].reason : (cand.eligible
+          ? "Memenuhi: " + cand.reasons.join(", ") + " — belum diinput admin"
+          : (cand.blockedReason || "Omset " + rp(inv?.total || 0) + (o.service === "Install" ? ` · Install ${o.units || 0} unit` : "") + " · tanpa material bonus")));
+    // Saved and voided entries above stay authoritative. This adds a review
+    // explanation only; a candidate never becomes an accrued/payable bonus.
+    if (!dis && o.date >= '2026-11-01' && !['complain', 'survey'].includes(String(o.service || '').trim().toLowerCase())) {
+      const group = dailyByJob.get(o.id);
+      const policy = group ? dailyTeamBonusPolicy(group) : null;
+      if (group && (policy === 'daily' || policy === 'review')) {
+        kategori = policy === 'daily' && !cand.multiDay ? 'DAILY_BELUM_INPUT' : 'DAILY_REVIEW';
+        alasan = `Tim ${group.members.join(', ')} · ${group.date} · omzet lunas ${rp(group.revenue)} · ` +
+          (group.net == null ? 'net belum pasti: ' + group.issues.join('; ') : `net simulasi ${rp(group.net)} · kandidat ${rp(group.amount)}/tim`) +
+          (cand.multiDay ? ' · penanda lintas hari: aturan per job dan grup berbeda, perlu keputusan Owner' : '') +
+          ' · belum dicatat sebagai bonus; periksa di Komisi';
+      } else if (dailyReviewPending && !cand.eligible && !cand.multiDay) {
+        kategori = 'DAILY_REVIEW';
+        alasan = 'Perhitungan omzet tim / HPP belum tersedia; belum dapat menyimpulkan job tidak memenuhi kriteria';
+      } else if (group && !cand.eligible && !cand.multiDay) {
+        alasan = `Omzet lunas tim ${group.date}: ${rp(group.revenue)}` + (group.net == null ? '' : ` · net simulasi ${rp(group.net)}`) +
+          ` di bawah ambang ${rp(group.minimum)}/tim/hari · tidak ada kriteria bonus per job`;
+      } else if (!group && !cand.eligible && !cand.multiDay && kategori !== 'BILLING_REVIEW' && invMap[bases[o.id]?.invoiceId]?.status !== 'PAID') {
+        kategori = 'PAYMENT_PENDING';
+        alasan = 'Invoice belum lunas atau belum tersedia; belum masuk omzet lunas harian tim · tidak ada kriteria bonus per job';
+      }
+    }
     excluded.push({
       orderId:  o.id,
       date:     o.date,
@@ -185,15 +222,8 @@ export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {},
       helper:   orderHelper(o).join(", ") || "-",
       nilai:    totalOf(o),
       ...billingInfo(o),
-      kategori: dis ? "DISMISSED" : (!bases[o.id]?.resolved && bases[o.id]?.invoiceId ? "BILLING_REVIEW" : (cand.eligible ? "BELUM_INPUT" : (cand.multiDay ? "MULTI_HARI" : "NO_CRITERIA"))),
-      alasan:   dis
-        ? (dis.void_reason || dis.note || "Ditandai manual tidak dapat bonus")
-        : (!bases[o.id]?.resolved && bases[o.id]?.invoiceId ? bases[o.id].reason : (cand.eligible
-            ? "Memenuhi: " + cand.reasons.join(", ") + " — belum diinput admin"
-            // Job lintas hari gugur lebih dulu dari kriteria apa pun — jangan sampai
-            // dilaporkan sebagai "tanpa material bonus", karena sebabnya beda.
-            : (cand.blockedReason
-                || "Omset " + rp(inv?.total || 0) + (o.service === "Install" ? ` · Install ${o.units || 0} unit` : "") + " · tanpa material bonus"))),
+      kategori,
+      alasan,
       nilaiBonusBatal: 0,
     });
   }
@@ -238,6 +268,7 @@ export function buildBonusRekap({ month, bonuses = [], orders = [], invMap = {},
     included,
     excluded,
     perPerson,
+    dailyReviews,
     summary: {
       totalJobBonus:  orderIdsWithBonus.size,
       totalBonus:     included.reduce((s, r) => s + r.totalBonus, 0),
@@ -336,6 +367,10 @@ const KATEGORI_SLUG = {
   NO_CRITERIA: "Tidak_Memenuhi_Kriteria",
   VOID:        "Bonus_Void",
   BILLING_REVIEW: "Tinjau_Dasar_Invoice",
+  MULTI_HARI: "Lintas_Hari",
+  DAILY_BELUM_INPUT: "Omzet_Tim_Belum_Disimpan",
+  DAILY_REVIEW: "Tinjau_Omzet_Tim_HPP",
+  PAYMENT_PENDING: "Invoice_Belum_Lunas",
 };
 
 // CSV berisi HANYA job "tidak termasuk bonus" pada satu kategori (atau semua bila

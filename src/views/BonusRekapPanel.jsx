@@ -13,6 +13,10 @@ const KATEGORI_COLOR = {
   NO_CRITERIA: "#475569",
   VOID:        "#ef4444",
   BILLING_REVIEW: "#f59e0b",
+  MULTI_HARI: "#f59e0b",
+  DAILY_BELUM_INPUT: "#3b82f6",
+  DAILY_REVIEW: "#f59e0b",
+  PAYMENT_PENDING: "#94a3b8",
 };
 
 function fmtRp(n) { return "Rp " + Number(n || 0).toLocaleString("id-ID"); }
@@ -36,7 +40,7 @@ function Card({ label, value, color }) {
 
 export default function BonusRekapPanel({
   rekap, bonusMonth, setBonusMonth, addMonths, todayYearMonth,
-  loading, onReload, showNotif, addAgentLog, currentUser,
+  loading, error = '', reviewError = '', onReload, showNotif, addAgentLog, currentUser,
   canBulkPay = false, bulkPaying = false, onMarkAllPaid,
 }) {
   const [lastAction, setLastAction] = useState(null); // { label, at }
@@ -76,7 +80,7 @@ export default function BonusRekapPanel({
     <div style={{ display: "grid", gap: 14 }}>
       {/* Info */}
       <div style={{ background: "#1e3a5f", borderRadius: 10, padding: 12, fontSize: 12, color: "#93c5fd" }}>
-        ℹ️ Rekap bulanan untuk <strong>cek manual & arsip cetak</strong>. Isi tabel di bawah = isi file yang diunduh/dicetak, termasuk daftar job yang <strong>tidak</strong> dapat bonus beserta alasannya.
+        ℹ️ Rekap bulanan untuk <strong>cek manual & arsip cetak</strong>. Job berbonus adalah job yang sudah tercakup entri tersimpan, termasuk bonus omzet harian tim. Kandidat yang belum disimpan dan job yang perlu diperiksa tetap terlihat beserta alasannya; nominal kandidat belum masuk total bonus.
       </div>
 
       {/* Periode + aksi */}
@@ -104,10 +108,10 @@ export default function BonusRekapPanel({
             {bulkPaying ? "⏳ Menyimpan..." : `💵 Sudah Dibayarkan Semua (${s.readyBonusCount})`}
           </button>
         )}
-        <button onClick={handleCSV} disabled={loading} style={{ ...btn(), background: cs.accent, border: "none", color: "#fff", fontWeight: 700, opacity: loading ? 0.5 : 1 }}>
+        <button onClick={handleCSV} disabled={loading || Boolean(error)} style={{ ...btn(), background: cs.accent, border: "none", color: "#fff", fontWeight: 700, opacity: loading ? 0.5 : 1 }}>
           📥 Download CSV / Excel
         </button>
-        <button onClick={handlePrint} disabled={loading} style={{ ...btn(), background: cs.green, border: "none", color: "#fff", fontWeight: 700, opacity: loading ? 0.5 : 1 }}>
+        <button onClick={handlePrint} disabled={loading || Boolean(error)} style={{ ...btn(), background: cs.green, border: "none", color: "#fff", fontWeight: 700, opacity: loading ? 0.5 : 1 }}>
           🖨️ Cetak / PDF
         </button>
       </div>
@@ -122,9 +126,11 @@ export default function BonusRekapPanel({
         </div>
       )}
 
+      {error && <div role="alert" style={{ color: cs.red, fontSize: 12 }}>Data rekap belum lengkap: {error}. Refresh sebelum menggunakan rekap.</div>}
+      {reviewError && <div role="alert" style={{ color: cs.yellow, fontSize: 12 }}>Perhitungan omzet tim perlu diperiksa: {reviewError}. Kandidat belum dianggap bonus tersimpan.</div>}
       {loading ? (
         <div style={{ color: cs.muted, fontSize: 13, padding: 20, textAlign: "center" }}>Memuat data rekap...</div>
-      ) : (
+      ) : error ? null : (
         <>
           {/* Ringkasan */}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -145,6 +151,12 @@ export default function BonusRekapPanel({
           {s.billingReviewCount > 0 && <div role="alert" style={{ padding: 10, borderRadius: 8, background: "#422006", color: "#fcd34d", fontSize: 12 }}>
             ⚠️ {s.billingReviewCount} job belum memiliki dasar invoice per job yang pasti. Bonus/status lama tetap ditampilkan, tidak dihitung ulang.
             {s.unallocatedInvoiceCount > 0 && ` ${s.unallocatedInvoiceCount} invoice bersama dihitung satu kali dalam ringkasan nilai transaksi; nilai tiap job ditandai belum dipisah.`}
+          </div>}
+          {rekap.dailyReviews?.length > 0 && <div style={{ padding: 10, borderRadius: 8, background: "#422006", color: "#fcd34d", fontSize: 12 }}>
+            <strong>Omzet tim / HPP perlu ditinjau: {rekap.dailyReviews.length} grup.</strong> Termasuk grup yang sudah memiliki bonus material; periksa di Komisi sebelum memilih bonus omzet. Bonus tersimpan tetap dihitung sesuai catatannya.
+            <ul style={{ paddingLeft: 18 }}>{rekap.dailyReviews.map(group => <li key={group.key || group.date + group.members.join(',')}>
+              {fmtDateShort(group.date)} · {group.members.join(', ')} · omzet {fmtRp(group.revenue)} · {group.issues.join('; ')}
+            </li>)}</ul>
           </div>}
 
           {/* A. Termasuk bonus */}
@@ -296,12 +308,13 @@ export default function BonusRekapPanel({
             <div style={{ fontWeight: 700, fontSize: 13, color: cs.text, marginBottom: 8 }}>
               C. 👷 Rekap Per Orang ({rekap.perPerson.length} karyawan)
             </div>
+            <div style={{ fontSize: 11, color: cs.muted, marginBottom: 8 }}>Jumlah job di sini hanya job yang sudah tercakup bonus tersimpan. Total seluruh pekerjaan per orang tersedia di Tim & Performa.</div>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 620 }}>
                 <thead>
                   <tr>
                     <th style={th}>Nama</th>
-                    <th style={{ ...th, textAlign: "center" }}>Jml Job</th>
+                    <th style={{ ...th, textAlign: "center" }}>Job Berbonus</th>
                     <th style={{ ...th, textAlign: "right" }}>Total Bagian</th>
                     <th style={{ ...th, textAlign: "right" }}>Sudah Dibayar</th>
                     <th style={{ ...th, textAlign: "right" }}>Siap Cair</th>

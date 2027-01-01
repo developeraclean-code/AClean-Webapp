@@ -19,6 +19,14 @@ describe("BonusRekapPanel render smoke", () => {
     expect(html).toContain("Belum ada job berbonus");
   });
 
+  it('hides partial totals and disables export when the monthly read failed', () => {
+    const html=renderToString(<BonusRekapPanel rekap={mk()} bonusMonth="2026-07" setBonusMonth={()=>{}} addMonths={()=>'2026-06'} todayYearMonth={()=>'2026-07'} loading={false} error="Dependency offline" onReload={()=>{}}/>);
+    expect(html).toContain('Data rekap belum lengkap');
+    expect(html).toContain('Dependency offline');
+    expect(html).not.toContain('Job Selesai');
+    expect(html.match(/disabled=""/g)).toHaveLength(2);
+  });
+
   it("render dengan data", () => {
     const rekap = mk({
       orders: [{ id: "J1", date: "2026-07-08", customer: "Budi", service: "Service", units: 2, teknisi: "Mulyadi", helper: "Albana", invoice_id: "I1" }],

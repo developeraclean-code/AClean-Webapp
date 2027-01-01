@@ -175,3 +175,42 @@ it('records a daily team bonus once per person without counting covered revenue 
  expect(r.excluded.some(row=>row.orderId==='J2')).toBe(false);
  expect(r.included.find(row=>row.service==='Bonus omzet harian tim').nilai).toBe(1750000);
 });
+
+describe('daily-team reasons in the monthly bonus audit', () => {
+ const job = (id, over = {}) => ({ id, date:'2026-12-29', teknisi:'Fikri', helper:'Helper', service:'Cleaning', invoice_id:'I' + id, ...over });
+ const group = (over = {}) => ({ date:'2026-12-29',members:['Fikri','Helper'],jobs:[{id:'1'},{id:'2'}],revenue:1295000,cost:0,net:1295000,amount:50000,minimum:1250000,issues:[],billingUnresolved:false,...over });
+ const rekap = (over = {}) => buildBonusRekap({ month:'2026-12', orders:[job('1'),job('2')], invMap:{ I1:{id:'I1',job_id:'1',status:'PAID',total:600000,materials_detail:'[]'}, I2:{id:'I2',job_id:'2',status:'PAID',total:695000,materials_detail:'[]'} }, bonusCategories:CATS, dailyPreview:{allGroups:[group()]}, ...over });
+ it('identifies unsaved daily candidates even if no individual job reaches the old threshold', () => {
+   const result = rekap();
+   expect(result.excluded.map(row => row.kategori)).toEqual(['DAILY_BELUM_INPUT','DAILY_BELUM_INPUT']);
+   expect(result.excluded[0].alasan).toContain('50.000/tim');
+   expect(result.summary.totalBonus).toBe(0);
+   expect(result.perPerson).toEqual([]);
+   expect(bonusExcludedToCSV(result, 'DAILY_BELUM_INPUT')).toContain('Kandidat omzet tim');
+   expect(bonusRekapToPrintHTML(result)).toContain('belum dicatat sebagai bonus');
+ });
+ it('does not call unresolved HPP or missing daily inputs ineligible', () => {
+   expect(rekap({dailyPreview:{allGroups:[group({net:null,amount:0,issues:['1: HPP perlu diperiksa']})]}}).excluded[0].kategori).toBe('DAILY_REVIEW');
+   expect(rekap({dailyPreview:null,dailyReviewPending:true}).excluded[0].kategori).toBe('DAILY_REVIEW');
+ });
+ it('keeps HPP review visible even if a material bonus already exists, and hides it for a saved daily group', () => {
+   const preview={allGroups:[group({net:null,amount:0,issues:['1: HPP perlu diperiksa']})]};
+   const material={id:'material',order_id:'1',bonus_type:'freon',status:'PENDING',order_date:'2026-12-29',total_amount:20000};
+   expect(rekap({bonuses:[material],dailyPreview:preview}).dailyReviews).toHaveLength(1);
+   const daily={id:'daily',bonus_type:'daily_team',status:'PENDING',order_date:'2026-12-29',team_members:['Helper','Fikri'],daily_team_jobs:['1','2'],total_amount:50000};
+   expect(rekap({bonuses:[daily],dailyPreview:preview}).dailyReviews).toHaveLength(0);
+ });
+ it('retains void, dismissed and already-saved coverage without awarding another bonus', () => {
+   const voided = { id:'void',order_id:'1',bonus_type:'freon',status:'VOID',void_reason:'keputusan Owner',order_date:'2026-12-29' };
+   expect(rekap({bonuses:[voided]}).excluded.find(row=>row.orderId==='1').kategori).toBe('VOID');
+   expect(rekap({bonuses:[{...voided,bonus_type:'dismissed'}]}).excluded.find(row=>row.orderId==='1').kategori).toBe('DISMISSED');
+   const saved = { id:'daily',bonus_type:'daily_team',status:'PENDING',order_date:'2026-12-29',daily_team_jobs:['1','2'],team_members:['Fikri','Helper'],member_count:2,total_amount:50000,amount_per_person:25000 };
+   expect(rekap({bonuses:[saved]}).excluded).toEqual([]);
+   expect(rekap({bonuses:[saved]}).summary.totalBonus).toBe(50000);
+ });
+ it('flags the existing multi-day policy difference for Owner review', () => {
+   const result=rekap({orders:[job('1',{is_multi_day:true}),job('2')]});
+   expect(result.excluded.find(row=>row.orderId==='1').kategori).toBe('DAILY_REVIEW');
+   expect(result.excluded.find(row=>row.orderId==='1').alasan).toContain('penanda lintas hari');
+ });
+});
