@@ -63,7 +63,7 @@ export function openLaporanModal(order, {
         try {
           const r = await _apiFetch("/api/maintenance", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "list-units", client_id: order.maintenance_client_id }),
+            body: JSON.stringify({ action: "list-units", job_id: order.id, client_id: order.maintenance_client_id }),
           });
           if (!r.ok) return;
           const { units: allUnits = [] } = await r.json().catch(() => ({}));
@@ -93,7 +93,7 @@ export function openLaporanModal(order, {
         try {
           const r = await _apiFetch("/api/maintenance", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "list-unit-health", client_id: order.maintenance_client_id }),
+            body: JSON.stringify({ action: "list-unit-health", job_id: order.id, client_id: order.maintenance_client_id }),
           });
           if (!r.ok) return;
           const { logs = [] } = await r.json().catch(() => ({}));

@@ -9,6 +9,7 @@ import { sendConfiguredWaNotification as sendWA } from "./_wa-provider.js";
 
 import { createHash } from "node:crypto";
 import { validateInternalToken, checkRateLimit, setCorsHeaders } from "./_auth.js";
+import { validatedImage } from "./_validated-image.js";
 import { uploadBufferToR2, hasR2Config } from "./_r2-upload.js";
 import { classifyImage } from "./_ai-vision.js";
 import { expenseDuplicateExists } from "./_expense-dedup.js";
@@ -75,25 +76,28 @@ export default async function handler(req, res) {
       if (!typedAmount || typedAmount < 1000) { out.status = "ERROR"; out.reason = "Nominal tidak valid"; return out; }
       if (!item.base64) { out.status = "ERROR"; out.reason = "Foto kosong"; return out; }
 
-      const buffer = Buffer.from(item.base64, "base64");
-      if (buffer.length < 1024) { out.status = "ERROR"; out.reason = "Foto terlalu kecil"; return out; }
+      const raw = Buffer.from(item.base64, "base64");
+      if (raw.length < 1024) { out.status = "ERROR"; out.reason = "Foto terlalu kecil"; return out; }
       const mimeType = item.mimeType || "image/jpeg";
-      if (buffer.length > 5 * 1024 * 1024) { out.status = "ERROR"; out.reason = "Foto maksimal 5 MB"; return out; }
+      if (raw.length > 5 * 1024 * 1024) { out.status = "ERROR"; out.reason = "Foto maksimal 5 MB"; return out; }
       if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) { out.status = "ERROR"; out.reason = "Format foto tidak didukung"; return out; }
 
       // ── Dedup hash (anti double-claim, window 30 hari) ──
-      const hash = createHash("sha256").update(buffer).digest("hex");
+      const hash = createHash("sha256").update(raw).digest("hex");
       const dedupKey = "tekexp:" + hash;
       const cutoff30 = new Date(Date.now() - 30 * 86400000).toISOString();
       const dupRes = await fetch(REST(`ai_extractions?source_ref=eq.${encodeURIComponent(dedupKey)}&created_at=gte.${cutoff30}&select=id&limit=1`), { headers: H });
       const dupRows = dupRes.ok ? await dupRes.json() : [];
       if (dupRows.length > 0) { out.status = "DUPLICATE"; out.reason = "Foto struk ini sudah pernah diupload"; return out; }
 
+      const buffer = await validatedImage(raw, mimeType, 5 * 1024 * 1024);
+      if (!buffer) { out.status = "ERROR"; out.reason = "Isi gambar tidak valid"; return out; }
+
       // ── Cross-source dedup: nama + nominal + tanggal sama (channel lain spt WA grup) ──
       const similarBusinessValue = await expenseDuplicateExists({ SU, SK, teknisiName, amount: typedAmount, date: today, subcategory: category });
 
       // ── Upload R2 ──
-      const ext = mimeType.includes("png") ? "png" : "jpg";
+      const ext = mimeType.includes("png") ? "png" : mimeType.includes("webp") ? "webp" : "jpg";
       const r2Key = `expenses/${monthStr}/${tekSlug}/${today}_${hash.slice(0, 10)}.${ext}`;
       const up = await uploadBufferToR2({ buffer, key: r2Key, mimeType });
       if (!up.ok) throw new Error("Gagal menyimpan bukti foto ke R2");
@@ -101,7 +105,7 @@ export default async function handler(req, res) {
 
       // ── AI Vision: baca tanggal + nominal struk ──
       const groupCfg = { ai_expense_enabled: true, ai_payment_enabled: false };
-      const cls = await classifyImage({ imageBase64: item.base64, mimeType, groupCfg, sender: { name: teknisiName, phone: teknisiPhone }, messageText: category });
+      const cls = await classifyImage({ imageBase64: buffer.toString("base64"), mimeType, groupCfg, sender: { name: teknisiName, phone: teknisiPhone }, messageText: category });
 
       let aiDate = null, aiAmount = 0, confidence = "LOW", model = cls.model || "claude-haiku-4-5", extracted = {};
       let tokensIn = cls.tokensIn || 0, tokensOut = cls.tokensOut || 0, costUsd = cls.costUsd || 0;

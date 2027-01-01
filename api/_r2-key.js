@@ -41,7 +41,7 @@ export function ownedR2Prefixes(env = process.env) {
   for (const app of [env.APP_URL, env.VITE_APP_URL, 'https://a-clean-webapp.vercel.app']) {
     try { if (app) prefixes.push(new URL(app).origin + '/api/foto?key='); } catch { /* invalid optional origin */ }
   }
-  for (const base of [env.R2_PUBLIC_URL, env.R2_PUBLIC_BASE_URL, env.VITE_R2_CDN_URL]) {
+  for (const base of [env.R2_PUBLIC_URL, env.R2_PUBLIC_BASE_URL, env.R2_CDN_URL, env.VITE_R2_CDN_URL]) {
     try { if (base && new URL(base).protocol === 'https:') prefixes.push(base.replace(/\/+$/, '') + '/'); } catch { /* invalid optional origin */ }
   }
   const account = env.R2_ACCOUNT_ID || env.CLOUDFLARE_ACCOUNT_ID;

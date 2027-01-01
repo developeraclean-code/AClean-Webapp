@@ -30,14 +30,14 @@ export default function TeamGuidelineEditor({ content = "", category = "umum", c
     return run(async () => {
       if (!apiFetch) throw new Error("Upload gambar belum tersedia");
       const image = await prepareDocumentImage(file);
-      const url = guidelineImageUrl(`${GUIDELINE_IMAGE_FOLDER}/${image.hash}.jpg`);
-      if (images.includes(url)) throw new Error("Gambar ini sudah ditambahkan");
       const response = await apiFetch("/api/upload-foto", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ folder: GUIDELINE_IMAGE_FOLDER, hash: image.hash, filename: image.name, mimeType: "image/jpeg", base64: image.dataUrl }),
       });
       const result = await response.json();
-      if (!response.ok || result.success !== true || guidelineImageUrl(result.key) !== url) {
+      const url = guidelineImageUrl(result.key);
+      if (images.includes(url)) throw new Error("Gambar ini sudah ditambahkan");
+      if (!response.ok || result.success !== true || !url) {
         throw new Error(result.error || "Upload gambar belum terkonfirmasi");
       }
       setImages(previous => [...previous, url]);

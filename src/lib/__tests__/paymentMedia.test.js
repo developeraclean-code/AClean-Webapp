@@ -1,3 +1,4 @@
+import { deliveryUrl } from "../../../api/_media-access.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   classifyPaymentMedia, ensurePaymentSuggestion, hasPaymentMediaHint, manualPaymentReviewReason, normalizePaymentClassification,
@@ -92,7 +93,9 @@ describe("WA payment media classification", () => {
       setHeader(name, value) { headers[name] = value; },
       send() { return this; },
     };
-    await foto({ query: { key: "wa-inbox/2026-10/0123456789abcdef01234567.jpg" } }, response);
+    vi.stubEnv("APP_URL", "https://app.example.test");
+    vi.stubEnv("INTERNAL_API_SECRET", "fixture-secret");
+    await foto({ method:"GET", query: Object.fromEntries(new URL(deliveryUrl("wa-inbox/2026-10/0123456789abcdef01234567.jpg")).searchParams) }, response);
     expect(response.code).toBe(200);
     expect(headers["Content-Type"]).toBe("application/octet-stream");
     expect(headers["Content-Disposition"]).toBe("attachment");

@@ -1,3 +1,4 @@
+import { fotoUrl } from "../lib/fotoUrl.js";
 import { GroupedTabs } from "../components/WorkspaceUI.jsx";
 import { memo, useEffect, useState, useMemo } from "react";
 import { cs } from "../theme/cs.js";
@@ -792,7 +793,7 @@ function TabWaSnapshots({ supabase, apiHeaders }) {
               <div style={{ fontSize: 10, color: cs.muted, marginTop: 4, fontFamily: "monospace" }}>{r.r2_key}</div>
             </div>
             <div style={{ display: "flex", gap: 6, flexDirection: "column", alignItems: "flex-end" }}>
-              <a href={r.r2_url} target="_blank" rel="noreferrer"
+              <a href={fotoUrl(r.r2_url)} target="_blank" rel="noreferrer"
                 style={{ background: cs.accent + "22", border: "1px solid " + cs.accent + "55", color: cs.accent, borderRadius: 8, padding: "6px 12px", fontSize: 11, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>
                 ⬇️ Download JSON
               </a>

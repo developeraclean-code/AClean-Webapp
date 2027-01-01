@@ -4,14 +4,15 @@ vi.mock("../../../api/_auth.js", () => ({ checkRateLimit: async () => true, sign
 import { manageUser } from "../../../api/_handlers/auth-token.js";
 
 const response = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
-const result = () => ({ code: 0, body: null, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
+const result = () => ({ setHeader() {}, code: 0, body: null, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
 const request = () => ({
-  method: "POST", appClaims: { role: "Owner" }, headers: {},
+  method: "POST", appClaims: { role: "Owner", userId: "00000000-0000-4000-8000-000000000001" }, headers: {},
   body: { action: "create", email: "rey@example.test", password: "secret123", name: "Rey", role: "Teknisi", phone: "628123" }
 });
 const run = async replies => {
   const calls = [];
   vi.stubGlobal("fetch", vi.fn(async (url, options) => {
+    if (url.includes("user_profiles?") && url.includes("active")) return response(200, [{ id: request().appClaims.userId, role: "Owner", active: true }]);
     calls.push({ url, options });
     const next = replies.shift();
     if (!next) throw new Error(`Unexpected request: ${url}`);

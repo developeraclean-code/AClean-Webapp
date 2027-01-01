@@ -16,7 +16,7 @@ import { araChat, cronReminder } from "./_handlers/misc.js";
 import { keepBackup } from "./_keep-backup.js";
 export const config = { api: { bodyParser: { sizeLimit: "10mb" } } };
 // upload-foto & monitor sengaja TIDAK di sini — memerlukan auth (validateInternalToken)
-const PUBLIC_ROUTES = ["receive-wa", "fonnte-webhook", "whacenter-webhook", "wablas-webhook", "test-connection", "_auth", "foto", "get-llm-config", "get-api-token", "customer-status", "submit-rating", "customer-vouchers", "health", "m-portal", "project-portal", "keep-backup"];
+const PUBLIC_ROUTES = ["receive-wa", "fonnte-webhook", "whacenter-webhook", "wablas-webhook", "test-connection", "_auth", "foto", "portal-foto", "get-llm-config", "get-api-token", "customer-status", "submit-rating", "customer-vouchers", "health", "m-portal", "project-portal", "keep-backup"];
 
 // ── HANDLER MAP: route → modul di api/_handlers/ (pemecahan router bertahap) ──
 const HANDLERS = {
@@ -58,6 +58,7 @@ const HANDLERS = {
   "wa-groups": waGroups,
   "upload-foto": uploadFoto,
   "foto": foto,
+  "portal-foto": foto,
   "sync-fotos": syncFotos,
   "ara-chat": araChat,
   "cron-reminder": cronReminder,

@@ -22,13 +22,11 @@ export async function resolveCatalogMessage(db, body) {
     price = Number(rawPrice);
   } else if (item.price_source !== "none") throw new Error("Sumber harga katalog tidak valid");
   if (price !== undefined && (!Number.isFinite(price) || price < 0)) throw new Error("Harga katalog tidak valid");
-  const base = String(process.env.R2_CDN_URL || process.env.R2_PUBLIC_URL || "").replace(/\/+$/, "");
-  if (!/^https:\/\/[^/]+$/i.test(base)) throw new Error("Domain publik R2 belum dikonfigurasi untuk pengiriman katalog");
   const intro = typeof body.message === "string" ? body.message.trim() : "";
   if (intro.length > 500) throw new Error("Pengantar katalog terlalu panjang (maks. 500 karakter)");
   const message = catalogCaption(item, price, intro);
   if (message.length > 4096) throw new Error("Caption katalog terlalu panjang");
-  return { message, url: `${base}/${item.image_key}`, catalog_id: item.id };
+  return { message, url: new URL("/api/foto?key=" + encodeURIComponent(item.image_key), process.env.APP_URL || "https://app.aclean.id").href, catalog_id: item.id };
 }
 
 export async function verifyCatalogMedia(url, { fetchImpl = fetch } = {}) {

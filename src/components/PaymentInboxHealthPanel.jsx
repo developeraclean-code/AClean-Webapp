@@ -1,3 +1,4 @@
+import { fotoUrl } from "../lib/fotoUrl.js";
 import { useEffect, useRef, useState } from "react";
 import { cs } from "../theme/cs.js";
 import { paymentMediaState, paymentWorkerResult, paymentWorkerState } from "../lib/paymentMediaHealth.js";
@@ -139,7 +140,7 @@ export function PaymentInboxHealthView({ health, error, busy, onRefresh, onOpenP
             {job.last_error && <details style={{ marginTop: 4, color: cs.muted }}><summary style={{ cursor: "pointer" }}>Alasan/kendala terakhir</summary>{job.last_error}</details>}
             <div style={{ color: cs.text, marginTop: 6 }}>Tindak lanjut: {state.action}</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 6 }}>
-              {job.r2_url && <a href={job.r2_url} target="_blank" rel="noreferrer" style={{ color: cs.accent }}>Buka media tersimpan ↗</a>}
+              {job.r2_url && <a href={fotoUrl(job.r2_url)} target="_blank" rel="noreferrer" style={{ color: cs.accent }}>Buka media tersimpan ↗</a>}
               {state.group === "failed" && /\[WA_MEDIA_(?:HTTP_429|HTTP_5\d\d|TIMEOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ECONNREFUSED|ENETUNREACH|FETCH_FAILED|REDIRECT_HOST_REJECTED)\]/.test(job.last_error || "")
                 && <button disabled={!!retryingId} onClick={() => onRetry?.(job.id)} style={{ ...buttonStyle, color: cs.accent, opacity: retryingId ? 0.6 : 1 }}>
                   {retryingId === job.id ? "Mengantrekan…" : "Coba unduh ulang"}</button>}

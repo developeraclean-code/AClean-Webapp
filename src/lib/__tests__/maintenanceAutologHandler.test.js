@@ -1,3 +1,4 @@
+import { withStaffProfile } from "./fixtures/staffRequest.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { maintenance } from "../../../api/_handlers/portal.js";
 
@@ -32,7 +33,7 @@ async function runAutolog(units, registry) {
   const res = { statusCode: 200, body: null,
     status(code) { this.statusCode = code; return this; },
     json(body) { this.body = body; return this; } };
-  await maintenance({ method: "POST", body: { action: "autolog-from-order", order_id: "JOB-1" }, appClaims: { role: "Owner" }, headers: {} }, res);
+  await withStaffProfile(maintenance, { method: "POST", body: { action: "autolog-from-order", order_id: "JOB-1" }, appClaims: { role: "Owner" }, headers: {} }, res);
   return { res, requests };
 }
 
@@ -66,7 +67,7 @@ describe("maintenance autolog handler — no guessed unit history", () => {
       throw new Error("Unexpected endpoint: " + path);
     });
     const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-    await maintenance({ method: "POST", body: { action: "autolog-from-order", order_id: "JOB-1" }, appClaims: { role: "Owner", name: "Fixture" }, headers: {} }, res);
+    await withStaffProfile(maintenance, { method: "POST", body: { action: "autolog-from-order", order_id: "JOB-1" }, appClaims: { role: "Owner", name: "Fixture" }, headers: {} }, res);
     expect(res.statusCode).toBe(available ? 200 : 503);
     const rpc = requests.find(r => r.path.endsWith("/rpc/maintenance_autolog_atomic_260"));
     expect(rpc.body.p_order_updated_at).toBe("2026-12-08T00:00:00Z");
@@ -85,7 +86,7 @@ describe("maintenance autolog handler — no guessed unit history", () => {
     const oldConsoleError = console.error;
     console.error = vi.fn();
     try {
-      await maintenance({ method: "POST", body: { action: "link-audit", days: 30 }, appClaims: { role: "Owner" }, headers: {} }, res);
+      await withStaffProfile(maintenance, { method: "POST", body: { action: "link-audit", days: 30 }, appClaims: { role: "Owner" }, headers: {} }, res);
     } finally { console.error = oldConsoleError; }
     expect(res.statusCode).toBe(500);
     expect(res.body).not.toHaveProperty("summary");
@@ -105,7 +106,7 @@ describe("maintenance autolog handler — no guessed unit history", () => {
       return response([]);
     });
     const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-    await maintenance({ method: "POST", body: { action: "link-audit", days: 30 }, appClaims: { role: "Owner" }, headers: {} }, res);
+    await withStaffProfile(maintenance, { method: "POST", body: { action: "link-audit", days: 30 }, appClaims: { role: "Owner" }, headers: {} }, res);
     expect(res.body.incomplete_logs).toMatchObject([{ order_id: "J1", report_units: 2, log_units: 1 }]);
     expect(res.body.summary.incomplete_logs).toBe(1);
   });
@@ -132,7 +133,7 @@ describe("maintenance autolog handler — no guessed unit history", () => {
     const res = { statusCode: 200, body: null,
       status(code) { this.statusCode = code; return this; },
       json(body) { this.body = body; return this; } };
-    await maintenance({ method: "POST", body: { action: "link-audit", days: 30 }, appClaims: { role: "Owner" }, headers: {} }, res);
+    await withStaffProfile(maintenance, { method: "POST", body: { action: "link-audit", days: 30 }, appClaims: { role: "Owner" }, headers: {} }, res);
     expect(res.statusCode).toBe(200);
     expect(requests.filter(request => request.table === "orders").map(request => request.offset)).toEqual([0, 1000]);
     expect(res.body.summary).toMatchObject({ missing_logs: 1, needs_unit_mapping: 1 });
@@ -147,7 +148,7 @@ describe('maintenance overview', () => {
     globalThis.fetch = vi.fn(async url => response([], !String(url).includes('maintenance_followups')));
     const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
     const oldError = console.error; console.error = vi.fn();
-    try { await maintenance({ method: 'POST', body: { action: 'overview' }, appClaims: { role: 'Owner' }, headers: {} }, res); }
+    try { await withStaffProfile(maintenance, { method: 'POST', body: { action: 'overview' }, appClaims: { role: 'Owner' }, headers: {} }, res); }
     finally { console.error = oldError; }
     expect(res.statusCode).toBeGreaterThanOrEqual(500);
     expect(res.body).not.toHaveProperty('overview');
@@ -161,7 +162,7 @@ describe('maintenance overview', () => {
       return response([]);
     });
     const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-    await maintenance({ method: 'POST', body: { action: 'overview' }, appClaims: { role: 'Owner' }, headers: {} }, res);
+    await withStaffProfile(maintenance, { method: 'POST', body: { action: 'overview' }, appClaims: { role: 'Owner' }, headers: {} }, res);
     expect(res.statusCode).toBe(200);
     expect(res.body.overview.C).toMatchObject({ units: 501, missing_schedule: 1 });
   });

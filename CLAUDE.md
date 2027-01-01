@@ -275,7 +275,7 @@ migrations/               # SQL migration files (run manually in Supabase SQL Ed
 
 **AI (ARA):** Aturan utama `src/lib/araPolicy.js`; server memuat `ara_brain` (`brain_md` internal, `brain_customer` customer), `app_settings.ara_training_rules`, dan `price_list` aktif (`price` dialias `harga`, `is_active` true/null). Sumber harga diverifikasi read-only ke produksi 17 Okt; tabel `harga_layanan` tidak ada. Sinkronisasi harga ini tidak memerlukan migrasi baru. Training adalah konteks terpilih, bukan fine-tuning. Brain lama tidak mengungguli aturan wajib. `[ACTION]` hanya usulan navigasi, tidak melakukan mutasi atau kirim WA. Provider ARA dan AI Vision terpisah; API key di environment server. Deploy tidak menimpa Brain atau mengaktifkan chatbot/auto-reply.
 
-**Image storage:** Cloudflare R2 via AWS Sig V4 in `/api/upload-foto`. Render URL SELALU lewat `fotoUrl()` (`src/lib/fotoUrl.js`): langsung ke CDN kalau `VITE_R2_CDN_URL` di-set (hemat kuota Vercel), kalau tidak jatuh ke proxy `/api/foto`; `.pdf`/`.html` selalu proxy. Simpan bentuk key/proxy di DB, bukan URL CDN.
+**Media R2 (perubahan lokal, 31 Desember 2026).** Staf membaca objek melalui `fotoUrl()` dengan cookie singkat dan pemeriksaan profil. Portal memakai `portalFotoUrl()` dengan pemeriksaan relasi pelanggan dan laporan. Pengiriman WA mendapat tautan satu objek selama 15 menit. Simpan key atau URL proxy di database. Akses publik bucket lama dan cache CDN perlu diverifikasi saat rilis. Lihat [hasil pengujian lokal](docs/LOCAL_SECURITY_HARDENING_2026-12-31.md).
 
 **App settings:** Global config stored in `app_settings` table as key-value pairs. `cron_jobs` key menyimpan JSON array konfigurasi cron jobs.
 

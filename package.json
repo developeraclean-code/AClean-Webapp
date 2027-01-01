@@ -38,8 +38,10 @@
     "@supabase/supabase-js": "^2.39.0",
     "dom-to-image-more": "^3.7.2",
     "html2canvas": "^1.4.1",
+    "qrcode-generator": "2.0.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
+    "sharp": "0.34.5",
     "vite-plugin-node-polyfills": "^0.26.0"
   },
   "devDependencies": {

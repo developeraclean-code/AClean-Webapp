@@ -1,3 +1,8 @@
+import { setPortalMediaSession } from "../_portal-media-access.js";
+import { randomBytes } from "node:crypto";
+import { activeStaff, serviceRows } from "../_staff-access.js";
+import { sendSessionError } from "../_session-check.js";
+import { isFieldOrderAssigned } from "../../src/lib/fieldReportWorkflow.js";
 // api/_handlers/portal.js — Handler grup portal & maintenance B2B (Batch 3 pemecahan
 // router, Jul 2026). Isi blok dipindah APA ADANYA (ekstraksi programatik) dari
 // api/[route].js — di-dispatch oleh router; auth/PUBLIC_ROUTES tetap di router.
@@ -50,26 +55,6 @@ export async function projectDelete(req, res) {
       return res.status(200).json({ success: true });
 }
 
-    // Resolusi role pemanggil untuk gate role level-endpoint:
-    // - App Token → req.appClaims.role (diisi validateInternalToken).
-    // - Supabase Bearer → decode sub → user_profiles.role.
-    // - Tanpa keduanya → null = pemanggil lolos validateInternalToken lewat legacy
-    //   INTERNAL_API_SECRET (server-to-server) — dianggap sistem.
-async function resolveCallerRole(req, SU, SK) {
-  if (req.appClaims?.role) return req.appClaims.role;
-  const bearer = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
-  if (!bearer) return null;
-  try {
-    const parts = bearer.split(".");
-    if (parts.length !== 3) return "";
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-    if (!payload.sub) return "";
-    const pr = await fetch(`${SU}/rest/v1/user_profiles?id=eq.${encodeURIComponent(payload.sub)}&select=role&limit=1`, { headers: { apikey: SK, Authorization: "Bearer " + SK } });
-    const pd = pr.ok ? await pr.json() : [];
-    return pd[0]?.role ? (pd[0].role.charAt(0).toUpperCase() + pd[0].role.slice(1).toLowerCase()) : "";
-  } catch { return ""; }
-}
-
     // ════════════════════════════════════════════════════════════
     // MAINTENANCE (INTERNAL — butuh X-Internal-Token, Owner/Admin)
     // Semua CRUD modul Maintenance lewat sini (tabel RLS-restrictive,
@@ -114,34 +99,43 @@ export async function maintenance(req, res) {
       // TIDAK di-gate Owner/Admin di sini — masing-masing punya gate SENDIRI di bawah
       // (lebih longgar tapi scope datanya sempit). CATATAN: "list-logs" SENGAJA TIDAK
       // di-exempt — responsnya memuat cost + enrich total/paid invoice (data finansial).
-      const ROLE_EXEMPT = new Set(["list-clients", "list-units", "list-unit-health", "propose-new-unit"]);
-      if (!ROLE_EXEMPT.has(action)) {
-        const callerRole = await resolveCallerRole(req, SU, SK);
-        // null = legacy INTERNAL_API_SECRET (server-to-server) → sistem, izinkan.
-        if (callerRole !== null && callerRole !== "Owner" && callerRole !== "Admin") {
-          return res.status(403).json({ error: "Forbidden: aksi maintenance ini butuh role Owner/Admin" });
+      res.setHeader("Cache-Control", "private, no-store");
+      const fieldActions = ["list-clients", "list-units", "list-unit-health", "propose-new-unit"];
+      let actor;
+      let fieldClientId;
+      try {
+        if (req.internalService) actor = { role: "Service" };
+        else actor = await activeStaff(req, ["Owner", "Admin", "Teknisi", "Helper"]);
+        if (["Teknisi", "Helper"].includes(actor.role)) {
+          if (!fieldActions.includes(action) || !body.job_id) return res.status(403).json({ error: "Penugasan order diperlukan" });
+          const [job] = await serviceRows("orders", { id: `eq.${body.job_id}`, limit: 1,
+            select: "maintenance_client_id,teknisi,teknisi2,teknisi3,helper,helper2,helper3,assigned_members" });
+          fieldClientId = job?.maintenance_client_id;
+          if (!fieldClientId || !isFieldOrderAssigned(job, actor.name) ||
+              (action !== "list-clients" && body.client_id !== fieldClientId)) {
+            return res.status(403).json({ error: "Penugasan tidak sesuai" });
+          }
         }
-      }
-
-      // Gate lapangan: Teknisi/Helper/Owner/Admin. Role DIVERIFIKASI SERVER-SIDE lewat
-      // resolveCallerRole (decode JWT → lookup user_profiles.role), JANGAN percaya role
-      // yang dikirim di body — X-Internal-Token dipegang semua user login, termasuk teknisi.
-      const requireFieldStaff = async () => {
-        const role = await resolveCallerRole(req, SU, SK);
-        if (role === null) return null;                            // server-to-server (cron) → izinkan
-        if (["Owner", "Admin", "Teknisi", "Helper"].includes(role)) return role;
-        return false;                                              // "" (token invalid) atau role lain
-      };
-
-      const genToken = () => "mtk_" + Array.from({ length: 40 }, () =>
-        "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)]).join("");
+      } catch (error) { return sendSessionError(res, error); }
+      const genToken = () => "mtk_" + randomBytes(20).toString("hex");
 
       try {
         // ---- CLIENTS ----
         if (action === "list-clients") {
-          const r = await fetch(REST("maintenance_clients?select=*&order=created_at.desc"), { headers });
+          const columns = fieldClientId ? "id,name,contract_status" :
+            "id,name,address,pic_name,pic_phone,contract_status,token_active,token_expires_at,hide_costs,customer_id,notes,created_at,contract_start_date,contract_end_date,contract_value";
+          const query = new URLSearchParams({ select: columns, order: "created_at.desc" });
+          if (fieldClientId) query.set("id", "eq." + fieldClientId);
+          const r = await fetch(REST("maintenance_clients?" + query), { headers });
           if (!r.ok) return res.status(500).json({ error: "DB error", detail: await r.text() });
           return res.status(200).json({ clients: await r.json() });
+        }
+
+        if (action === "client-portal-access") {
+          if (!body.id) return res.status(400).json({ error: "ID pelanggan wajib" });
+          const [client] = await serviceRows("maintenance_clients", { id: "eq." + body.id, select: "id,portal_token", limit: 1 });
+          if (!client) return res.status(404).json({ error: "Pelanggan tidak ditemukan" });
+          return res.status(200).json({ client });
         }
 
         // ── T3: overview lintas-klien — cockpit harian Owner/Admin di halaman depan
@@ -600,8 +594,6 @@ export async function maintenance(req, res) {
         // unit_id, service_date, measurements, description, materials (materials ditulis
         // autolog TANPA harga — lihat komentar "Harga TIDAK disertakan" di autolog).
         if (action === "list-unit-health") {
-          const roleOk = await requireFieldStaff();
-          if (roleOk === false) return res.status(403).json({ error: "Forbidden" });
           if (!body.client_id) return res.status(400).json({ error: "client_id wajib" });
           const r = await fetch(REST("maintenance_logs?client_id=eq." + encodeURIComponent(body.client_id)
             + "&select=unit_id,service_date,measurements,description,materials&order=service_date.desc&limit=2000"), { headers });
@@ -615,8 +607,6 @@ export async function maintenance(req, res) {
         // = antre verifikasi admin; konvensi existing memperlakukan 'baru' sebagai
         // "belum perlu servis" (di-skip autolog & hitungan PM overdue).
         if (action === "propose-new-unit") {
-          const roleOk = await requireFieldStaff();
-          if (roleOk === false) return res.status(403).json({ error: "Forbidden" });
           if (!body.client_id) return res.status(400).json({ error: "client_id wajib" });
           const u = body.unit || {};
           const lokasi = String(u.location || "").trim();
@@ -624,7 +614,7 @@ export async function maintenance(req, res) {
           if (!lokasi && !kode) return res.status(400).json({ error: "Lokasi atau kode unit wajib diisi" });
           // UNIQUE(client_id, unit_code) per migrasi 059 → auto-generate bila kosong.
           const unitCode = kode || ("BARU-" + Date.now().toString(36).toUpperCase().slice(-5));
-          const pengaju = String(body.proposed_by || "").trim() || "teknisi";
+          const pengaju = actor.name || "Sistem";
           const payload = {
             client_id: body.client_id,
             unit_code: unitCode,
@@ -1395,6 +1385,7 @@ export async function maintenance(req, res) {
     // ── M-PORTAL (PUBLIC) — portal customer korporat, token PERMANEN ──
     // Gate akses & strip cost DI BACKEND (anon key tidak bisa baca tabel langsung).
 export async function mPortal(req, res) {
+      res.setHeader("Cache-Control", "private, no-store");
       if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
       if (!await checkRateLimit(req, res, 30, 60000)) return;
       const token = String(req.query.token || "").trim();
@@ -1448,6 +1439,7 @@ export async function mPortal(req, res) {
       };
 
       return res.status(200).json({
+        media_session: setPortalMediaSession(res, token),
         client: { name: client.name, hide_costs: client.hide_costs },
         units, logs, followups,
         contract: contracts[0] || null,
@@ -1460,6 +1452,7 @@ export async function mPortal(req, res) {
     // laporan harian status VERIFIED (approval Owner/Admin = layer pengaman).
     // TIDAK pernah kirim data finansial (nilai/rab/harga) ke customer.
 export async function projectPortal(req, res) {
+      res.setHeader("Cache-Control", "private, no-store");
       if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
       if (!await checkRateLimit(req, res, 30, 60000)) return;
       const token = String(req.query.token || "").trim();
@@ -1501,6 +1494,7 @@ export async function projectPortal(req, res) {
       }
 
       return res.status(200).json({
+        media_session: setPortalMediaSession(res, token),
         project: { nama: proj.nama, lokasi: proj.lokasi, kategori: proj.kategori, status: proj.status, progress: proj.progress, mulai: proj.mulai, target: proj.target },
         usage,
         beritaAcara,

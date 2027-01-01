@@ -110,7 +110,7 @@ export default function MaintenanceDocsView({ clients = [], call, apiFetch, show
         body: JSON.stringify({
           base64: file.dataUrl,
           filename: file.name,
-          mimeType: "image/jpeg",
+          mimeType: /^data:([^;,]+);base64,/.exec(file.dataUrl)?.[1],
           hash: file.hash,
           folder: `maintenance/documents/${docId}`,
         }),

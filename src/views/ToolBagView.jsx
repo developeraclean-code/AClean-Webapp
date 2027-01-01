@@ -1,3 +1,4 @@
+import { fotoUrl } from "../lib/fotoUrl.js";
 import { memo, useState, useEffect, useCallback, useRef, Fragment } from "react";
 import { cs } from "../theme/cs.js";
 
@@ -621,7 +622,7 @@ function BagDetail({ bagId, checks, checklistTemplate, onClose, isOwnerAdmin, su
                       </td>
                       <td style={{ padding: "8px 12px" }}>
                         {c.photo_url ? (
-                          <a href={c.photo_url} target="_blank" rel="noreferrer"
+                          <a href={fotoUrl(c.photo_url)} target="_blank" rel="noreferrer"
                             style={{ fontSize: 10, color: cs.accent, textDecoration: "none" }}>📷 Lihat</a>
                         ) : <span style={{ color: cs.muted, fontSize: 10 }}>—</span>}
                       </td>

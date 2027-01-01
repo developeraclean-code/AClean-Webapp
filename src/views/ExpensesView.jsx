@@ -1,3 +1,4 @@
+import { fotoUrl } from "../lib/fotoUrl.js";
 import { memo, useState, useMemo, useEffect } from "react";
 import { cs } from "../theme/cs.js";
 import { useAppContext } from "../context/AppContext.js";
@@ -847,7 +848,7 @@ return (
           const isKasbon = item.subcategory === "Kasbon Karyawan";
           const ackMatch = (item.description || "").match(/\[ACK by (\d+) at ([\d:]+)\]/);
           // Prefer R2 (permanent) over Fonnte URL (TTL 15-30 min, returns 404 after)
-          const photoUrl = ai.r2_url || ai.image_url || null;
+          const photoUrl = fotoUrl(ai.r2_url || ai.image_url) || null;
           return (
             <div key={item.id} style={{ background: cs.card, border: "1px solid " + cs.border, borderRadius: 10, padding: 14, display: "flex", gap: 14 }}>
               {photoUrl && (

@@ -24,7 +24,7 @@ export async function mergedInvoiceWA(invList, {
     );
     const customer = sorted[0]?.customer || "";
     showNotif(`⏳ Menggabungkan ${sorted.length} invoice...`);
-    const portalLink = await getPortalLink(phone, customer);
+    const portalLink = await getPortalLink(phone, sorted[0].id);
     const uploaded = await uploadMergedInvoicePDFForWA(sorted, portalLink);
     if (!uploaded) {
       showNotif("⚠️ Gagal upload PDF gabungan — fallback teks saja");

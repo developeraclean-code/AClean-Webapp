@@ -1,3 +1,7 @@
+import { activeStaff } from "../_staff-access.js";
+import { authorizeMedia, deliveryUrl, isSafeFotoKey } from "../_media-access.js";
+import { sendSessionError } from "../_session-check.js";
+import { extractOwnedR2Key } from "../_r2-key.js";
 import { createClient } from "@supabase/supabase-js";
 import { processAraCustomer } from "../_ara-customer.js";
 import { captureWaIngress, downloadIngressMedia, normalizeWaIngress, safeFonnteMediaUrl, safeWhacenterMediaUrl, safeWablasMediaUrl } from "../_wa-ingress.js";
@@ -59,36 +63,28 @@ export async function sendWa(req, res) {
 
       // ── ATTACHMENT: kirim URL langsung ke Fonnte (tanpa re-fetch di server) ──
       // Fonnte support parameter "url" untuk file yang bisa diakses publik.
-      // Jika URL adalah proxy internal (/api/foto?key=...), resolve ke direct R2 URL
-      // agar Fonnte bisa fetch langsung — jauh lebih cepat, tidak makan waktu serverless.
+      // Provider menerima akses sementara untuk satu lampiran yang diizinkan.
       const hasAttachment = b.url && typeof b.url === "string" && b.url.startsWith("http");
 
-      // Resolve proxy URLs to a provider-fetchable object URL for either provider.
-      const resolveDirectUrl = (proxyUrl, filename = "") => {
-        try {
-          const u = new URL(proxyUrl);
-          const key = u.searchParams.get("key");
-          if (!key) return proxyUrl;
-          const r2PublicUrl = (process.env.R2_CDN_URL || "").replace(/\/+$/, "") || process.env.R2_PUBLIC_URL;
-          if (r2PublicUrl) return `${r2PublicUrl}/${key}`;
-          // WhaCenter fetches this public proxy URL. Give the response a useful
-          // document filename even when the stable URL itself has no .pdf suffix.
-          const safeName = String(filename || "").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
-          if (safeName.toLowerCase().endsWith(".pdf")) {
-            u.searchParams.set("filename", safeName);
-            return u.toString();
-          }
-          return proxyUrl;
-        } catch { /* fallback ke URL asli */ }
-        return proxyUrl;
-      };
+      let attachmentUrl = b.url;
+      if (hasAttachment) {
+        const reference = new URL(b.url);
+        const key = reference.pathname === "/api/foto" ? reference.searchParams.get("key") : extractOwnedR2Key(b.url);
+        if (key) {
+          if (!isSafeFotoKey(key)) return res.status(400).json({ error: "Referensi lampiran tidak valid" });
+          try {
+            await authorizeMedia(await activeStaff(req), key);
+            attachmentUrl = deliveryUrl(key, b.filename);
+          } catch (error) { return sendSessionError(res,error); }
+        }
+      }
 
       if (selectedProvider === "whacenter") {
         let response;
         try {
           response = await sendWithConfiguredWaProvider({
             method: "POST",
-            body: JSON.stringify({ target, message: msg, ...(hasAttachment ? { url: resolveDirectUrl(b.url, b.filename || "dokumen.pdf"), filename: b.filename || "dokumen.pdf" } : {}) }),
+            body: JSON.stringify({ target, message: msg, ...(hasAttachment ? { url: attachmentUrl, filename: b.filename || "dokumen.pdf" } : {}) }),
           }, { provider: selectedProvider });
         } catch (error) {
           console.error("[send-wa] WhaCenter result uncertain:", error.message);
@@ -106,7 +102,7 @@ export async function sendWa(req, res) {
         try {
           response = await sendWithConfiguredWaProvider({
             method: "POST",
-            body: JSON.stringify({ target, message: msg, ...(hasAttachment ? { url: resolveDirectUrl(b.url, b.filename || "dokumen.pdf"), filename: b.filename || "dokumen.pdf" } : {}) }),
+            body: JSON.stringify({ target, message: msg, ...(hasAttachment ? { url: attachmentUrl, filename: b.filename || "dokumen.pdf" } : {}) }),
           }, { provider: selectedProvider });
         } catch (error) {
           console.error("[send-wa] WABLAS result uncertain:", error.message);
@@ -119,13 +115,6 @@ export async function sendWa(req, res) {
         return res.status(200).json({ success: true, target, provider: selectedProvider, providerId: body.id || null, withAttachment: !!hasAttachment, queued: true });
       }
 
-      // Resolve proxy URL → direct R2 public URL (hanya jika base publik di-set & bucket public access ON)
-      // Jika tidak ada yang di-set, tetap pakai proxy URL (/api/foto) yang sudah PUBLIC_ROUTES.
-      //
-      // Urutan pilihan: R2_CDN_URL (custom domain) > R2_PUBLIC_URL (pub-xxx.r2.dev).
-      // r2.dev di-rate-limit Cloudflare — Fonnte kerap gagal fetch berkas agak besar
-      // lalu jatuh ke fallback teks+link (lihat riwayat debugging PDF-WA). Custom
-      // domain tidak kena rate-limit itu dan di-cache CDN, jadi didahulukan.
       // ── Helper: POST ke Fonnte dengan timeout eksplisit + retry ──
       // FONNTE_UNREACHABLE selama ini intermittent (fetch throw / koneksi reset saat
       // Fonnte men-download attachment lewat proxy). AbortController membatasi durasi
@@ -158,14 +147,14 @@ export async function sendWa(req, res) {
       let attachDebug = null;         // diagnostik: kenapa attachment gagal (utk Sentry)
       let attachFname = null;
       if (hasAttachment) {
-        const directUrl = resolveDirectUrl(b.url, b.filename || "dokumen.pdf");
+        const directUrl = attachmentUrl;
         const fname = b.filename || "dokumen.pdf";
         attachFname = fname;
         // Kirim parameter "url" → Fonnte fetch file sendiri & menempelkannya sbg DOKUMEN PDF asli
         // (bukan teks-link). Upload biner langsung DITOLAK Fonnte (ECONNRESET), jadi metode url ini
         // satu-satunya yg menghasilkan file PDF di WA. PDF report sudah di-downscale kecil di klien
         // → Fonnte fetch cepat & andal. Gagal fetch → fallback teks+link (jaring pengaman).
-        console.log("[send-wa] Sending URL attachment:", directUrl, "filename:", fname);
+        console.log("[send-wa] Sending authorized attachment");
         fonnteRes = await fonnteSend(
           { target, message: msg, url: directUrl, filename: fname, delay: "2", countryCode: "62" },
           { retries: 1, timeoutMs: 20000 }
@@ -180,7 +169,7 @@ export async function sendWa(req, res) {
           attachmentFellBack = true;
           try { Sentry.captureMessage(`[SENDWA_ATTACH_FALLBACK_A] cause=${attachDebug} file=${attachFname}`, "warning"); } catch (_) {}
         }
-        const textMsg = hasAttachment ? (msg + "\n\n📄 " + b.url) : msg;
+        const textMsg = hasAttachment ? (msg + "\n\n📄 " + attachmentUrl) : msg;
         fonnteRes = await fonnteSend({ target, message: textMsg, delay: "2", countryCode: "62" });
       }
 
@@ -197,7 +186,7 @@ export async function sendWa(req, res) {
         const reason = d.reason || JSON.stringify(d);
         console.warn("[send-wa] Attachment REJECTED:", reason);
         try { Sentry.captureMessage(`[SENDWA_ATTACH_REJECTED] http=${fonnteRes.status} reason=${reason} file=${attachFname}`, "warning"); } catch (_) {}
-        const msgWithLink = msg + "\n\n📄 " + b.url;
+        const msgWithLink = msg + "\n\n📄 " + attachmentUrl;
         const fallbackRes = await fonnteSend({ target, message: msgWithLink, delay: "2", countryCode: "62" }, { retries: 0 });
         if (!fallbackRes) {
           return res.status(502).json({ success: false, error: "Fonnte tidak bisa dihubungi (server timeout/down). Coba lagi nanti.", detail: "FONNTE_UNREACHABLE" });
@@ -2145,7 +2134,6 @@ FORMAT JSON SAJA: {"photo_quality":"ok|blur|too_dark|unreadable","tabung_count":
                     const r2Secret = process.env.R2_SECRET_KEY;
                     const r2Account = process.env.R2_ACCOUNT_ID;
                     const r2Bucket = process.env.R2_BUCKET_NAME || "aclean-files";
-                    const r2PublicUrl = (process.env.R2_PUBLIC_URL || "").replace(/\/$/, "");
 
                     if (r2Key && r2Secret && r2Account) {
                       try {

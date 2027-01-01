@@ -223,7 +223,7 @@ export function ProjectProvider({ currentUser, apiFetch, appSettings = {}, child
     for (const f of files) {
       const res = await apiFetch("/api/upload-foto", {
         method: "POST",
-        body: JSON.stringify({ base64: f.dataUrl, filename: f.name || `foto_${Date.now()}.jpg`, folder, mimeType: "image/jpeg" }),
+        body: JSON.stringify({ base64: f.dataUrl, filename: f.name || `foto_${Date.now()}.jpg`, folder, mimeType: /^data:([^;,]+);base64,/.exec(f.dataUrl)?.[1] }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.key) throw new Error(d.error || `upload gagal HTTP ${res.status}`);

@@ -9,10 +9,12 @@ export class AppTokenError extends Error {
 export function createAppTokenClient({ auth, fetchImpl = (...args) => fetch(...args), now = Date.now,
   timeoutMs = 10_000, baseCooldownMs = 15_000, maxCooldownMs = 120_000 } = {}) {
   let userId = null, generation = 0, token = null, refreshAt = 0, expiresAt = 0;
+  let exchangeController = null;
   let pending = null, retryAt = 0, failures = 0, lastError = null;
   const validToken = () => token && now() < expiresAt;
   function setUser(id) {
     if (userId === id) return;
+    exchangeController?.abort();
     userId = id; generation++; token = null; refreshAt = expiresAt = retryAt = failures = 0; pending = null; lastError = null;
   }
   function invalidate(rejectedToken) {
@@ -68,6 +70,7 @@ export function createAppTokenClient({ auth, fetchImpl = (...args) => fetch(...a
     }
     const expectedGeneration = generation, expectedUser = userId;
     const controller = new AbortController();
+    exchangeController = controller;
     let timer;
     const work = (async () => {
       try {
@@ -90,7 +93,7 @@ export function createAppTokenClient({ auth, fetchImpl = (...args) => fetch(...a
       } finally { clearTimeout(timer); }
     })();
     pending = work;
-    try { return await work; } finally { if(pending === work)pending = null; }
+    try { return await work; } finally { if(pending === work) { pending = null; exchangeController = null; } }
   }
   async function headers() { return { "Content-Type": "application/json", "X-Internal-Token": await getToken() }; }
   async function request(url, options = {}) {

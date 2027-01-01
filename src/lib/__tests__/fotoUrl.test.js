@@ -48,10 +48,10 @@ describe("fotoUrl — tanpa CDN (perilaku lama harus persis sama)", () => {
 });
 
 describe("fotoUrl — dengan CDN aktif", () => {
-  it("gambar langsung ke CDN, tidak lewat Vercel", () => {
+  it("referensi CDN lama memakai otorisasi server", () => {
     setCdn("https://cdn.aclean.id");
-    expect(fotoUrl("/api/foto?key=laporan%2FJOB-1%2Fa.jpg")).toBe("https://cdn.aclean.id/laporan/JOB-1/a.jpg");
-    expect(fotoUrl("https://pub-e159.r2.dev/wa/b.png")).toBe("https://cdn.aclean.id/wa/b.png");
+    expect(fotoUrl("/api/foto?key=laporan%2FJOB-1%2Fa.jpg")).toBe("/api/foto?key=laporan%2FJOB-1%2Fa.jpg");
+    expect(fotoUrl("https://pub-e159.r2.dev/wa/b.png")).toBe("/api/foto?key=wa%2Fb.png");
   });
   it("r2.dev pengembangan selalu lewat proxy agar gambar tidak bergantung pada DNS browser", () => {
     setCdn("https://pub-e159.r2.dev");
@@ -62,7 +62,7 @@ describe("fotoUrl — dengan CDN aktif", () => {
   });
   it("trailing slash di env tidak bikin dobel slash", () => {
     setCdn("https://cdn.aclean.id/");
-    expect(fotoUrl("laporan/a.jpg")).toBe("https://cdn.aclean.id/laporan/a.jpg");
+    expect(fotoUrl("laporan/a.jpg")).toBe("/api/foto?key=laporan%2Fa.jpg");
   });
   it("PDF & HTML TETAP lewat proxy (aturan PDF selalu segar)", () => {
     setCdn("https://cdn.aclean.id");
@@ -71,6 +71,6 @@ describe("fotoUrl — dengan CDN aktif", () => {
   });
   it("karakter aneh di key ter-encode, slash tetap utuh", () => {
     setCdn("https://cdn.aclean.id");
-    expect(fotoUrl("wa/2026-08/foto a+b.jpg")).toBe("https://cdn.aclean.id/wa/2026-08/foto%20a%2Bb.jpg");
+    expect(fotoUrl("wa/2026-08/foto a+b.jpg")).toBe("/api/foto?key=wa%2F2026-08%2Ffoto%20a%2Bb.jpg");
   });
 });

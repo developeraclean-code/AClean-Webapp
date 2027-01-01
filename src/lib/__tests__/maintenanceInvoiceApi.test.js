@@ -1,3 +1,4 @@
+import { withStaffProfile } from "./fixtures/staffRequest.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { maintenance } from "../../../api/_handlers/portal.js";
 import { dupoin, dupoinUnits, dupoinPrices } from "../../../scripts/data/dupoin-maintenance-20261015.mjs";
@@ -45,7 +46,7 @@ function setup(overrides = {}) {
   });
   const execute = async (action = "preview-invoice", extra = {}, role = "Owner") => {
     const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(data) { this.body = data; return this; } };
-    await maintenance({ method: "POST", headers: {}, appClaims: { role, name: "Owner fixture" }, body: { action, client_id: dupoin.client_id, log_ids: state.maintenance_logs.map(l => l.id), ...extra } }, res);
+    await withStaffProfile(maintenance, { method: "POST", headers: {}, appClaims: { role, name: "Owner fixture" }, body: { action, client_id: dupoin.client_id, log_ids: state.maintenance_logs.map(l => l.id), ...extra } }, res);
     return res;
   };
   return { state, requests, execute };

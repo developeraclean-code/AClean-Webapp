@@ -6,6 +6,7 @@ import { sendConfiguredWaNotification as sendWA } from "./_wa-provider.js";
 // Vision prompt/parsing dipakai bersama dgn api/_handlers/wa.js lewat api/_tool-bag-vision.js.
 
 import { validateInternalToken, checkRateLimit, setCorsHeaders } from "./_auth.js";
+import { validatedImage } from "./_validated-image.js";
 import { uploadBufferToR2, hasR2Config } from "./_r2-upload.js";
 import { analyzeToolBagPhoto } from "./_tool-bag-vision.js";
 
@@ -39,8 +40,11 @@ export default async function handler(req, res) {
   if (!base64) return res.status(400).json({ error: "Foto kosong" });
 
   try {
-    const buffer = Buffer.from(base64, "base64");
-    if (buffer.length < 10240) return res.status(400).json({ error: "Foto terlalu kecil/rusak" });
+    const raw = Buffer.from(base64, "base64");
+    if (raw.length < 10240) return res.status(400).json({ error: "Foto terlalu kecil/rusak" });
+
+    const buffer = await validatedImage(raw, mimeType, 15 * 1024 * 1024);
+    if (!buffer) return res.status(415).json({ error: "Isi atau ukuran gambar tidak valid" });
 
     // Checklist alat aktif untuk tas ini
     const checklistRes = await fetch(
@@ -63,12 +67,12 @@ export default async function handler(req, res) {
     const existingId = dupRows.length > 0 ? dupRows[0].id : null;
 
     const { toolsFound, toolsMissing, checkStatus, rawText, analysisResult } =
-      await analyzeToolBagPhoto({ imageBase64: base64, mimeType, checklist });
+      await analyzeToolBagPhoto({ imageBase64: buffer.toString("base64"), mimeType, checklist });
 
     // Upload foto ke R2 (skip kalau foto tidak layak dianalisa — hemat storage)
     let photoUrl = null;
     if (checkStatus !== "ERROR") {
-      const ext = mimeType.includes("png") ? "png" : mimeType.includes("webp") ? "webp" : "jpg";
+      const ext = mimeType.includes("png") ? "png" : mimeType.includes("webp") ? "webp" : mimeType.includes("gif") ? "gif" : "jpg";
       const bagSlug = bagId.toLowerCase().replace(/\s+/g, "-");
       const now = new Date();
       const monthStr = now.toISOString().slice(0, 7);

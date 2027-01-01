@@ -1,3 +1,7 @@
+import { activeStaff } from "../_staff-access.js";
+import { sendSessionError } from "../_session-check.js";
+import { authorizeMedia, deliveryUrl } from "../_media-access.js";
+import { extractOwnedR2Key } from "../_r2-key.js";
 import { createClient } from "@supabase/supabase-js";
 import { deliverWorkspaceMessage, dispatchWorkspaceMessage, validateWorkspacePayload, verifyCatalogMedia } from "../_wa-workspace.js";
 
@@ -5,22 +9,25 @@ import { deliverWorkspaceMessage, dispatchWorkspaceMessage, validateWorkspacePay
 export async function waWorkspaceSend(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   const db = createClient(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
-  let role = req.appClaims?.role, actor = req.appClaims?.name;
-  if (!role && req.authUser?.id) {
-    const { data, error } = await db.from("user_profiles").select("name,role").eq("id", req.authUser.id).single();
-    if (!error) { role = data?.role; actor = data?.name; }
-  }
-  if (!["Owner", "Admin"].includes(role)) return res.status(403).json({ error: "Hanya Owner/Admin" });
+  let actor;
+  try { actor = await activeStaff(req, ["Owner", "Admin"]); } catch (e) { return sendSessionError(res,e); }
   const body = req.body || {};
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id || "")) return res.status(400).json({ error: "ID pengiriman tidak valid" });
   try {
     const payload = await validateWorkspacePayload(db, body);
-    const deliver = payload.kind === "CATALOG" ? async value => {
-      try { await verifyCatalogMedia(value.url); }
-      catch (error) { return { status: "FAILED", error: error.message }; }
+    const deliver = async value => {
+      const key = value.url && (extractOwnedR2Key(value.url) || (new URL(value.url).pathname === "/api/foto" && new URL(value.url).searchParams.get("key")));
+      if (key) {
+        await authorizeMedia(actor, key);
+        value = { ...value, url: deliveryUrl(key, value.filename) };
+      }
+      if (payload.kind === "CATALOG") {
+        try { await verifyCatalogMedia(value.url); }
+        catch (error) { return { status: "FAILED", error: error.message }; }
+      }
       return deliverWorkspaceMessage(value);
-    } : deliverWorkspaceMessage;
-    const row = await dispatchWorkspaceMessage(db, body.id, payload, actor || role, deliver);
+    };
+    const row = await dispatchWorkspaceMessage(db, body.id, payload, actor.name || actor.role, deliver);
     return res.status(200).json({ row });
   } catch (error) { return res.status(400).json({ error: error.message }); }
 }

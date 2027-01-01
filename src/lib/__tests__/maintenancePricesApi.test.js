@@ -1,3 +1,4 @@
+import { withStaffProfile } from "./fixtures/staffRequest.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { maintenance } from "../../../api/_handlers/portal.js";
 const previous = { fetch: globalThis.fetch, url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SERVICE_KEY };
@@ -16,7 +17,7 @@ async function run(body, role = "Owner") {
     return { ok: true, json: async () => [{ id: "price-fixture", ...(options.body ? JSON.parse(options.body) : base) }] };
   });
   const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return this; } };
-  await maintenance({ method: "POST", appClaims: { role }, headers: {}, body }, res);
+  await withStaffProfile(maintenance, { method: "POST", appClaims: { role }, headers: {}, body }, res);
   return { res, requests };
 }
 describe("maintenance price API — explicit included service", () => {

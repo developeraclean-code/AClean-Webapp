@@ -1,3 +1,4 @@
+import qrcode from "qrcode-generator";
 import { GroupedTabs } from "../components/WorkspaceUI.jsx";
 import { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { cs } from "../theme/cs.js";
@@ -261,7 +262,8 @@ export default function MaintenanceView({
   const openClient = useCallback(async (c) => {
     setSel(c); setTab("unit"); setUnits([]); setLogs([]);
     try {
-      const [u, l] = await Promise.all([call("list-units", { client_id: c.id }), call("list-logs", { client_id: c.id })]);
+      const [u, l, access] = await Promise.all([call("list-units", { client_id: c.id }), call("list-logs", { client_id: c.id }), call("client-portal-access", { id: c.id })]);
+      setSel(prev => prev?.id === c.id ? { ...prev, ...access.client } : prev);
       setUnits(u.units || []); setLogs(l.logs || []);
     } catch (e) { showNotif("❌ " + e.message); }
   }, [call, showNotif]);
@@ -1330,11 +1332,18 @@ export function UnitFormModal({ unit, onClose, onSave }) {
   );
 }
 
+function portalQrData(url) {
+  const qr = qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  return qr.createDataURL(5, 16);
+}
+
 function UnitQrModal({ unit, sel, onClose }) {
   const portalBase = "https://app.aclean.id/status/";
   const url = portalBase + (sel.portal_token || "");
   const unitUrl = url + "?unit=" + encodeURIComponent(unit.unit_code);
-  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(unitUrl)}`;
+  const qr = portalQrData(unitUrl);
   return (
     <Overlay onClose={onClose}>
       <div style={{ fontWeight: 700, color: cs.text, fontSize: 16, marginBottom: 12 }}>QR Unit — {unit.unit_code}</div>
@@ -2390,7 +2399,7 @@ function PortalTab({ sel, setSel, call, showNotif, showConfirm, isOwner, onChang
       <div style={{ ...card, width: 220, textAlign: "center" }}>
         <div style={{ fontWeight: 700, color: cs.text, marginBottom: 10 }}>QR Akses</div>
         <img alt="QR" style={{ width: 160, height: 160, borderRadius: 10, background: "#fff" }}
-          src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(url)}`} />
+          src={portalQrData(url)} />
         <div style={{ color: cs.muted, fontSize: 12, marginTop: 10 }}>Tempel di ruang teknik customer</div>
       </div>
     </div>

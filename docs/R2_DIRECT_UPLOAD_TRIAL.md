@@ -1,5 +1,7 @@
 # Trial Direct Upload Cloudflare R2
 
+**Arsip uji coba.** Perubahan lokal 31 Desember 2026 menutup presign browser. Unggah melalui `/api/upload-foto` agar server memeriksa penugasan, ukuran dan isi sebelum menulis ke R2. Instruksi di bawah mencatat perilaku versi terdahulu.
+
 Direct upload mengirim byte foto/PDF langsung dari browser ke R2 memakai presigned
 URL lima menit. API aplikasi hanya menandatangani metadata kecil. Bila direct PUT gagal,
 webapp otomatis memakai upload base64 lama agar pekerjaan teknisi tidak terhenti.

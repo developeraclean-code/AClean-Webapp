@@ -124,7 +124,7 @@ export function createAppServer({ unifiedHandler, directHandlers = {}, staticDir
     req.query = Object.fromEntries(url.searchParams);
     req.query.route = route;
     try {
-      req.body = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? {} : await parseBody(req, maxBodyBytes);
+      req.body = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? {} : await parseBody(req, route === "upload-foto" ? Math.max(maxBodyBytes, 20 * 1024 * 1024 + 4096) : maxBodyBytes);
       await handler(req, res);
       if (!res.writableEnded) {
         console.error('[selfhost-api] Handler returned without a response:', route);

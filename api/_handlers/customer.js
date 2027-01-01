@@ -1,12 +1,16 @@
+import { setPortalMediaSession } from "../_portal-media-access.js";
 import { sendConfiguredWaNotification } from "../_wa-provider.js";
 // api/_handlers/customer.js — Handler grup customer/portal (Batch 2 pemecahan router, Jul 2026).
 // Isi dipindah APA ADANYA dari api/[route].js — di-dispatch oleh api/[route].js.
+import { activeStaff, serviceRows } from "../_staff-access.js";
+import { sendSessionError } from "../_session-check.js";
 import { checkRateLimit } from "../_auth.js";
 import { validateAndNormalizePhone, buildPhoneVariants, sanitizeName } from "../_validate.js";
 import { APP_BASE_URL, normalizeAppBaseUrl } from "../../src/lib/appUrl.js";
 
 // ── CUSTOMER-STATUS (PUBLIC — portal customer /status/<token>) ──
 export async function customerStatus(req, res) {
+  res.setHeader("Cache-Control", "private, no-store");
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
   if (!await checkRateLimit(req, res, 30, 60000)) return;
   const token = String(req.query.token || "").trim();
@@ -25,7 +29,7 @@ export async function customerStatus(req, res) {
   if (!tokRows.length) return res.status(404).json({ error: "Token tidak ditemukan", code: "NOT_FOUND" });
 
   const tokRow = tokRows[0];
-  const isExpired = new Date(tokRow.expires_at) < new Date();
+  const isExpired = !(Date.parse(tokRow.expires_at) > Date.now());
 
   // H-3 fix: block expired token di backend, jangan hanya informatif
   if (isExpired) return res.status(401).json({ error: "Link portal sudah expired. Minta link baru ke AClean.", code: "TOKEN_EXPIRED" });
@@ -74,6 +78,7 @@ export async function customerStatus(req, res) {
   }
 
   return res.status(200).json({
+    media_session: setPortalMediaSession(res, token),
     expired: false,
     phone,
     customer_name: customerName,
@@ -171,9 +176,29 @@ export async function submitRating(req, res) {
 export async function generateCustomerToken(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   const b = req.body || {};
-  const phone = validateAndNormalizePhone(b.phone);
-  if (!phone) return res.status(400).json({ error: "Nomor HP tidak valid" });
-
+  res.setHeader("Cache-Control", "private, no-store");
+  let record;
+  try {
+    await activeStaff(req, ["Owner", "Admin"]);
+    const id = b.order_id || b.invoice_id;
+    if (typeof id !== "string" || !id.trim() || id.length > 150 || (b.order_id && b.invoice_id)) {
+      return res.status(400).json({ error: "Referensi order atau invoice wajib" });
+    }
+    const fields = b.order_id ? "phone,customer,maintenance_client_id" : "phone,customer,job_id,maintenance_client_id";
+    [record] = await serviceRows(b.order_id ? "orders" : "invoices", { id: `eq.${id}`, select: fields, limit: 1 });
+    if (!record) return res.status(404).json({ error: "Referensi tidak tersedia" });
+    if (b.invoice_id && record.job_id) {
+      const [job] = await serviceRows("orders", { id: `eq.${record.job_id}`, select: "phone,maintenance_client_id", limit: 1 });
+      if (!job || validateAndNormalizePhone(job.phone) !== validateAndNormalizePhone(record.phone) ||
+          (job.maintenance_client_id && record.maintenance_client_id && job.maintenance_client_id !== record.maintenance_client_id)) {
+        return res.status(409).json({ error: "Relasi pelanggan pada invoice dan order perlu diverifikasi" });
+      }
+      record.maintenance_client_id ||= job.maintenance_client_id;
+    }
+  } catch (error) { return sendSessionError(res, error); }
+  const phone = validateAndNormalizePhone(record.phone);
+  if (!phone) return res.status(400).json({ error: "Nomor pada dokumen tidak valid" });
+  if (b.phone && validateAndNormalizePhone(b.phone) !== phone) return res.status(409).json({ error: "Nomor pelanggan berubah, muat ulang dokumen" });
   const SU = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const SK = process.env.SUPABASE_SERVICE_KEY;
   if (!SU || !SK) return res.status(500).json({ error: "Server config error" });
@@ -182,17 +207,17 @@ export async function generateCustomerToken(req, res) {
 
   // ── Jika order dari maintenance client (B2B): pakai portal_token permanen mereka.
   // Tidak buat customer_token baru — link maintenance tidak expired selama kontrak aktif.
-  if (b.maintenance_client_id) {
-    const mcRes = await fetch(`${SU}/rest/v1/maintenance_clients?id=eq.${encodeURIComponent(b.maintenance_client_id)}&select=id,name,portal_token,token_active`, { headers });
+  if (record.maintenance_client_id) {
+    const mcRes = await fetch(`${SU}/rest/v1/maintenance_clients?id=eq.${encodeURIComponent(record.maintenance_client_id)}&select=id,name,portal_token,token_active,token_expires_at`, { headers });
     if (mcRes.ok) {
       const mcRows = await mcRes.json();
       const mc = mcRows[0];
-      if (mc?.portal_token && mc.token_active) {
+      if (mc?.portal_token && mc.token_active && (mc.token_expires_at == null || Date.parse(mc.token_expires_at) > Date.now())) {
         const link = `${APP_BASE_URL}/status/${mc.portal_token}`;
         return res.status(200).json({ ok: true, token: mc.portal_token, link, is_maintenance: true, client_name: mc.name });
       }
     }
-    // Jika maintenance client tidak ditemukan / token nonaktif → fall through ke regular token
+    return res.status(mcRes.ok ? 403 : 503).json({error: "Portal kontrak belum dapat dibagikan"});
   }
 
   // ── Token: REUSE yang masih aktif, atau buat baru. Expiry 30 hari (cover garansi).
@@ -200,36 +225,28 @@ export async function generateCustomerToken(req, res) {
   // status pakai link yang sama selama masa garansi 30 hari. Expiry selalu di-refresh
   // ke 30 hari dari dispatch terakhir.
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(); // 30 hari
-  const custName = sanitizeName(b.customer_name || "");
+  const custName = sanitizeName(record.customer || "");
 
-  const existRes = await fetch(`${SU}/rest/v1/customer_tokens?phone=eq.${encodeURIComponent(phone)}&select=token,expires_at&order=created_at.desc&limit=1`, { headers });
-  const existRows = existRes.ok ? await existRes.json() : [];
-  let token = existRows[0]?.token;
-  const tokExpired = existRows[0]?.expires_at && new Date(existRows[0].expires_at) < new Date();
-
-  if (token && !tokExpired) {
-    // Reuse token aktif — extend expiry + update nama/last_used (token TIDAK berubah)
-    await fetch(`${SU}/rest/v1/customer_tokens?phone=eq.${encodeURIComponent(phone)}`, {
-      method: "PATCH", headers,
-      body: JSON.stringify({ expires_at: expiresAt, customer_name: custName, last_used: new Date().toISOString() }),
-    });
-  } else {
-    // Belum ada / sudah expired → buat token baru
-    const { randomBytes } = await import("crypto");
-    token = randomBytes(24).toString("hex");
-    if (existRows.length > 0) {
-      const upd = await fetch(`${SU}/rest/v1/customer_tokens?phone=eq.${encodeURIComponent(phone)}`, {
-        method: "PATCH", headers,
-        body: JSON.stringify({ token, expires_at: expiresAt, customer_name: custName }),
-      });
-      if (!upd.ok) { const e = await upd.json().catch(() => ({})); console.error("[generate-customer-token] update error:", JSON.stringify(e)); return res.status(500).json({ error: "Gagal simpan token" }); }
-    } else {
-      const insRes = await fetch(`${SU}/rest/v1/customer_tokens`, {
-        method: "POST", headers,
-        body: JSON.stringify({ phone, token, expires_at: expiresAt, customer_name: custName }),
-      });
-      if (!insRes.ok) { const e = await insRes.json().catch(() => ({})); console.error("[generate-customer-token] DB error:", JSON.stringify(e)); return res.status(500).json({ error: "Gagal simpan token" }); }
-    }
+  const existRes = await fetch(`${SU}/rest/v1/customer_tokens?phone=eq.${encodeURIComponent(phone)}&select=id,token,expires_at&order=created_at.desc&limit=1`, { headers });
+  if (!existRes.ok) return res.status(503).json({ error: "Tautan pelanggan belum dapat diverifikasi" });
+  const existRows = await existRes.json();
+  const previous = existRows[0];
+  const reuse = previous && /^[a-f0-9]{48}$/.test(previous.token) && Date.parse(previous.expires_at) > Date.now();
+  const { randomBytes } = await import("node:crypto");
+  const token = reuse ? previous.token : randomBytes(24).toString("hex");
+  const target = new URL("/rest/v1/customer_tokens", SU);
+  if (previous) {
+    target.searchParams.set("id", "eq." + previous.id);
+    target.searchParams.set("token", "eq." + previous.token);
+  }
+  target.searchParams.set("select", "token");
+  const saved = await fetch(target.toString(), {
+    method: previous ? "PATCH" : "POST", headers,
+    body: JSON.stringify({ phone, token, expires_at: expiresAt, customer_name: custName, last_used: new Date().toISOString() }),
+  });
+  const confirmed = saved.ok ? await saved.json().catch(() => null) : null;
+  if (!Array.isArray(confirmed) || confirmed.length !== 1 || confirmed[0].token !== token) {
+    return res.status(503).json({ error: "Penyimpanan tautan pelanggan belum terkonfirmasi" });
   }
 
   // Nilai lama di database dinormalisasi agar tautan selalu menuju app Coolify.

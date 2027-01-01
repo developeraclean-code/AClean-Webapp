@@ -1,3 +1,5 @@
+import { mediaCookie } from "../_media-access.js";
+import { activeStaff, staffProfile, validUserId, STAFF_ROLES } from "../_staff-access.js";
 // api/_handlers/auth-token.js — Handler grup auth/token/config/health (Batch 2 pemecahan
 // router, Jul 2026). Isi dipindah APA ADANYA dari api/[route].js — di-dispatch oleh router.
 import { checkRateLimit, signAppToken, validateInternalToken } from "../_auth.js";
@@ -191,6 +193,10 @@ export async function getLlmConfig(req, res) {
 export async function getApiToken(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  if (req.body?.action === "clear-media-session") {
+    res.setHeader("Set-Cookie", mediaCookie(null));
+    return res.status(204).end();
+  }
   const authH = req.headers["authorization"] || "";
   const jwt = authH.startsWith("Bearer ") ? authH.slice(7) : "";
   if (!jwt) return res.status(401).json({ error: "Missing Bearer token" });
@@ -219,6 +225,7 @@ export async function getApiToken(req, res) {
     const name = profile.name || userData.email || "";
 
     const token = signAppToken({ userId, role, name });
+    res.setHeader("Set-Cookie", mediaCookie(userId));
     return res.status(200).json({ token, expiresIn: 15 * 60, role });
   } catch (e) {
     return sendSessionError(res, e);
@@ -229,6 +236,7 @@ export async function getApiToken(req, res) {
 export async function manageUser(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   // M-04: Rate limiting — max 20 req/menit per IP untuk endpoint sensitif ini
+  res.setHeader("Cache-Control", "private, no-store");
   if (!await checkRateLimit(req, res, 20, 60000)) return;
   const SU = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const SK = process.env.SUPABASE_SERVICE_KEY;
@@ -237,42 +245,33 @@ export async function manageUser(req, res) {
   // ── Role check: verifikasi caller dari App Token claims atau DB ──
   const { action, userId, name, email, password, role, phone, commission_pin, bank_name, bank_account_no, bank_holder, work_start_date } = req.body || {};
 
-  let callerRole = "";
-
-  // Path A: kalau pakai App Token, role sudah ada di req.appClaims (signed, tidak bisa dipalsukan)
-  if (req.appClaims?.role) {
-    callerRole = req.appClaims.role;
-  } else {
-    // Path B: fallback — pakai Supabase Bearer JWT, decode sub lalu query user_profiles
-    const bearerToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
-    if (bearerToken) {
-      try {
-        const parts = bearerToken.split(".");
-        if (parts.length === 3) {
-          const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-          const callerId = payload.sub;
-          if (callerId) {
-            const profRes = await fetch(`${SU}/rest/v1/user_profiles?id=eq.${encodeURIComponent(callerId)}&select=role&limit=1`, {
-              headers: { apikey: SK, Authorization: "Bearer " + SK }
-            });
-            const profData = profRes.ok ? await profRes.json() : [];
-            callerRole = profData[0]?.role ? ((profData[0].role).charAt(0).toUpperCase() + (profData[0].role).slice(1).toLowerCase()) : "";
-          }
-        }
-      } catch (jwtErr) {
-        console.warn("[manage-user] JWT decode error:", jwtErr.message);
-      }
+  let actor;
+  let targetRole;
+  let auditTarget = validUserId(userId) ? userId : null;
+  let auditReason = "verify_actor";
+  res.once?.("finish", () => console.info("[account-management]", {
+    actor: actor?.id || req.appClaims?.userId || req.authUser?.id || null, target: auditTarget,
+    action: ["create","update","delete","reset-password","toggle-active"].includes(action) ? action : "invalid",
+    status: res.statusCode, reason: res.statusCode < 300 ? "completed" : auditReason
+  }));
+  try {
+    actor = await activeStaff(req, ["Owner", "Admin"]);
+    auditReason = "role_or_action_not_permitted";
+    if (role !== undefined && !STAFF_ROLES.includes(role)) return res.status(400).json({ error: "Role tidak valid" });
+    if (actor.role === "Admin" && (role === "Owner" || action === "delete")) {
+      return res.status(403).json({ error: "Tindakan ini memerlukan Owner" });
     }
-  }
-
-  if (!["Owner", "Admin"].includes(callerRole)) {
-    return res.status(403).json({ error: "Forbidden: hanya Owner/Admin yang bisa manage user" });
-  }
-  // Admin tidak boleh create/delete/toggle akun Owner
-  const isOwnerAction = role === "Owner" || (action === "delete" && callerRole === "Admin");
-  if (callerRole === "Admin" && isOwnerAction) {
-    return res.status(403).json({ error: "Forbidden: Admin tidak bisa kelola akun Owner" });
-  }
+    if (["update", "toggle-active", "reset-password", "delete"].includes(action)) {
+      auditReason = "target_verification";
+      if (!validUserId(userId)) return res.status(400).json({ error: "ID akun tidak valid" });
+      const target = await staffProfile(userId);
+      if (!target) return res.status(404).json({ error: "Profil sasaran tidak ditemukan" });
+      targetRole = target.role;
+      if (target.role === "Owner" && actor.role !== "Owner") return res.status(403).json({ error: "Akun Owner dilindungi" });
+    }
+  } catch (error) { return sendSessionError(res, error); }
+  auditReason = "validation_or_upstream_write";
+  const callerRole = actor.role;
   const adminUrl = SU + "/auth/v1/admin/users";
   const headers = { apikey: SK, Authorization: "Bearer " + SK, "Content-Type": "application/json" };
 
@@ -293,6 +292,7 @@ export async function manageUser(req, res) {
     }
 
     const uid = authData.id;
+    auditTarget = validUserId(uid) ? uid : null;
     const colorMap = { Owner: "#f59e0b", Admin: "#38bdf8", Teknisi: "#22c55e", Helper: "#a78bfa" };
     let profileRes = null;
     let profileData = [];
@@ -353,12 +353,13 @@ export async function manageUser(req, res) {
       if (bank_holder      !== undefined) upd.bank_holder     = bank_holder || null;
       if (work_start_date  !== undefined) upd.work_start_date = work_start_date || null;
     }
-    const profileRes = await fetch(SU + "/rest/v1/user_profiles?id=eq." + userId, {
+    const profileRes = await fetch(SU + "/rest/v1/user_profiles?id=eq." + userId + "&role=eq." + targetRole + "&select=id", {
       method: "PATCH",
-      headers: { ...headers, Prefer: "return=minimal" },
+      headers: { ...headers, Prefer: "return=representation" },
       body: JSON.stringify(upd)
     });
-    if (!profileRes.ok) { console.warn("[manage-user] update failed:", await profileRes.text()); return res.status(400).json({ error: "Update gagal. Coba lagi." }); }
+    const saved = profileRes.ok && (await profileRes.json())[0];
+    if (saved?.id !== userId) return res.status(profileRes.ok ? 409 : 502).json({ error: "Perubahan profil belum terkonfirmasi. Muat ulang data." });
     return res.status(200).json({ ok: true });
   }
 
@@ -367,13 +368,16 @@ export async function manageUser(req, res) {
     if (!userId) return res.status(400).json({ error: "userId wajib" });
     const { active } = req.body;
     // Ban/unban di Supabase Auth
+    if (typeof active !== "boolean") return res.status(400).json({ error: "Status aktif tidak valid" });
     const authUpd = active ? { ban_duration: "none" } : { ban_duration: "876600h" };
-    await fetch(adminUrl + "/" + userId, { method: "PUT", headers, body: JSON.stringify(authUpd) });
+    const authWrite = await fetch(adminUrl + "/" + userId, { method: "PUT", headers, body: JSON.stringify(authUpd) });
+    if (!authWrite.ok) return res.status(502).json({ error: "Status akun Auth belum terkonfirmasi" });
     // Update flag di user_profiles
-    await fetch(SU + "/rest/v1/user_profiles?id=eq." + userId, {
-      method: "PATCH", headers: { ...headers, Prefer: "return=minimal" },
-      body: JSON.stringify({ active })
+    const profileWrite = await fetch(SU + "/rest/v1/user_profiles?id=eq." + userId + "&role=eq." + targetRole + "&select=id,active", {
+      method: "PATCH", headers: { ...headers, Prefer: "return=representation" }, body: JSON.stringify({ active })
     });
+    const saved = profileWrite.ok && (await profileWrite.json())[0];
+    if (!saved || saved.id !== userId || saved.active !== active) return res.status(502).json({ error: "Status Auth berubah, status profil perlu direkonsiliasi" });
     return res.status(200).json({ ok: true });
   }
 

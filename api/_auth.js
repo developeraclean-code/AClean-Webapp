@@ -138,7 +138,7 @@ export async function validateInternalToken(req, res) {
     } catch {
       match = tokenHeader === secret;
     }
-    if (match) return true;
+    if (match) { req.internalService = true; return true; }
   }
 
   // Kalau env belum diset sama sekali, izinkan di dev

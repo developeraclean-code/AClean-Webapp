@@ -97,7 +97,6 @@ import { approveInvoiceCore as approveInvoiceCoreLib } from "./lib/approveInvoic
 import { submitLaporan as submitLaporanImpl } from "./lib/submitLaporan.js";
 import { loadAllData } from "./lib/loadAllData.js";
 import { measureAsync } from "./lib/perfMetrics.js";
-import { tryDirectR2Upload } from "./lib/directR2Upload.js";
 import { approveKasbon as approveKasbonLib, rejectKasbon as rejectKasbonLib } from "./lib/kasbon.js";
 import { handleFotoUpload as handleFotoUploadLib } from "./lib/fotoUpload.js";
 import { retroMatchPayment as retroMatchPaymentLib } from "./lib/retroMatch.js";
@@ -1173,14 +1172,25 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
   const _appTokenClientRef = useRef(null);
   if (!_appTokenClientRef.current) _appTokenClientRef.current = createAppTokenClient({ auth: supabase.auth });
   _appTokenClientRef.current.setUser(currentUser?.id || null);
+  const mediaUserId = currentUser?.id;
+  const [mediaSessionUser, setMediaSessionUser] = useState(null);
+  useEffect(() => {
+    if (!mediaUserId) { setMediaSessionUser(null); return; }
+    let alive = true;
+    const refreshMedia = async () => {
+      try { await _appTokenClientRef.current.getToken(); }
+      catch { /* Offline workflows still open when Auth is unavailable. */ }
+      if (alive) setMediaSessionUser(mediaUserId);
+    };
+    refreshMedia();
+    const timer = setInterval(refreshMedia, 60000);
+    window.addEventListener("focus", refreshMedia);
+    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", refreshMedia); };
+  }, [mediaUserId]);
   const _apiHeaders = useCallback(() => _appTokenClientRef.current.headers(), []);
   // GET/HEAD may recover a rejected token once. Mutations are never replayed.
   const _apiFetch = async (url, opts = {}) => {
     try {
-      const headers = { ...(opts.headers || {}), ...(await _apiHeaders()) };
-      // Upload tetap direct-to-R2 bila tersedia; token dijamin sebelum presign.
-      const direct = await tryDirectR2Upload(url, opts, headers);
-      if (direct) return direct;
       return await _appTokenClientRef.current.request(url, opts);
     } catch (error) {
       if (!(error instanceof AppTokenError)) throw error;
@@ -1192,7 +1202,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
   // Maintenance: auto-link order (lib/maintenanceLink.js) & badge Maintenance/
   // Regular di menu Customer. Sengaja TIDAK menyimpan "tipe customer" di DB —
   // status diturunkan dari ada/tidaknya kontrak, jadi tak bisa basi.
-  // Action list-clients sudah ROLE_EXEMPT → aman dipanggil semua role.
+  // Hanya Owner/Admin memuat indeks lintas pelanggan.
   const [maintClientsIndex, setMaintClientsIndex] = useState([]);
   // Refresh saat login DAN saat masuk menu yang memakainya (Planning Order, Customer,
   // Maintenance) — supaya tautan customer↔klien yang baru dibuat di menu Maintenance
@@ -1200,7 +1210,11 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
   const _maintIdxMenus = ["orders", "wa-inbox", "customers", "maintenance"];
   const _maintIdxTrigger = _maintIdxMenus.includes(activeMenu) ? activeMenu : "";
   useEffect(() => {
-    if (!isLoggedIn || !_maintIdxTrigger) return;
+    if (!isLoggedIn || !["Owner", "Admin"].includes(currentUser?.role)) {
+      setMaintClientsIndex([]);
+      return;
+    }
+    if (!_maintIdxTrigger) return;
     let alive = true;
     (async () => {
       try {
@@ -1216,7 +1230,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoggedIn, _maintIdxTrigger]);
+  }, [isLoggedIn, currentUser?.role, currentUser?.id, _maintIdxTrigger]);
 
   // Lazy-load tabel single-view (dulu di bootstrap, kini ditunda demi load awal ringan):
   //   inv_tx → hanya MatTrackView (menu "mattrack")
@@ -1676,9 +1690,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     } catch { resolve(dataUrl); }
   });
 
-  // Helper: normalize URL foto. Logika pindah ke src/lib/fotoUrl.js (dipakai
-  // bersama portal & Project) — gambar ke CDN R2 kalau VITE_R2_CDN_URL di-set,
-  // kalau tidak jatuh ke proxy /api/foto seperti sebelumnya.
+  // Normalisasi referensi historis ke pembaca media staf.
   const fotoSrc = (url) => fotoUrl(url);
 
   // ── Generate & Download Invoice PDF (pakai browser print API) ──
@@ -2177,18 +2189,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
   const fetchFotoAsDataUrl = async (url, origin) => {
     if (!url) return "";
     try {
-      let fetchUrl;
-      if (url.startsWith("http")) {
-        const urlObj = new URL(url);
-        let key = urlObj.pathname.replace(/^\/+/, "");
-        const lapIdx = key.indexOf("laporan/");
-        if (lapIdx >= 0) key = key.slice(lapIdx);
-        fetchUrl = `${origin}/api/foto?key=${encodeURIComponent(key)}`;
-      } else if (url.startsWith("/api/foto")) {
-        fetchUrl = origin + url;
-      } else {
-        fetchUrl = `${origin}/api/foto?key=${encodeURIComponent(url)}`;
-      }
+      const fetchUrl = new URL(fotoUrl(url), origin).href;
       const res = await fetch(fetchUrl);
       if (!res.ok) return "";
       const blob = await res.blob();
@@ -2249,45 +2250,6 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     }
   };
 
-  // Upload Service Report sebagai HTML ke R2 (foto di-embed sebagai base64)
-  const uploadServiceReportForWA = async (laporanStale, inv) => {
-    try {
-      const laporan = await freshReportRow(laporanStale);
-      const logoUrl = await fetchInvoiceLogoUrl();
-      const origin = window.location.origin;
-      const fotoUrls = (laporan.foto_urls || []).filter(Boolean);
-      const photoDataUrls = {};
-      await Promise.all(fotoUrls.map(async (url) => {
-        const dataUrl = await fetchFotoAsDataUrl(url, origin);
-        if (dataUrl) photoDataUrls[url] = dataUrl;
-      }));
-      const html = buildServiceReportHTML(laporan, inv, logoUrl, origin, photoDataUrls, true, appSettings, ordersData); // forWA=true
-      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.split(",")[1]);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-      const res = await _apiFetch("/api/upload-foto", {
-        method: "POST", headers: await _apiHeaders(),
-        body: JSON.stringify({
-          base64, filename: `ServiceReport_${laporan.job_id}.html`,
-          folder: "service-reports", mimeType: "text/html"
-        })
-      });
-      const d = await res.json().catch(() => ({}));
-      if (res.ok && d.success && d.key) {
-        return `${origin}/api/foto?key=${encodeURIComponent(d.key)}`;
-      }
-      return null;
-    } catch (err) {
-      console.warn("[uploadServiceReportForWA] gagal:", err.message);
-      return null;
-    }
-  };
-
-  // Upload service report sebagai PDF ke R2 menggunakan @react-pdf/renderer
   const uploadServiceReportPDFForWA = async (laporanStale, inv) => {
     try {
       const laporan = await freshReportRow(laporanStale);
@@ -2367,6 +2329,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     // Antrean tetap aman dan hanya akan dilanjutkan saat akun yang sama login lagi.
     await clearActiveFieldUser(currentFieldUserKey).catch(() => {});
     _appTokenClientRef.current.reset(); // also invalidate any exchange still in flight
+    await fetch("/api/get-api-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({action:"clear-media-session"}) }).catch(() => {});
     await supabase.auth.signOut();
     _lsSave("localSession", null);
     addAgentLog("LOGOUT", `${currentUser?.name || "User"} (${currentUser?.role || ""}) keluar`, "SUCCESS");
@@ -3108,13 +3071,13 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
   };
 
   // ── Helper: generate/refresh portal token dan return link ──
-  const getPortalLink = async (phone, customerName) => {
+  const getPortalLink = async (phone, invoiceId) => {
     if (!phone || appSettings?.customer_portal_enabled !== "true") return null;
     try {
       const hdrs = await _apiHeaders();
       const r = await fetch("/api/generate-customer-token", {
         method: "POST", headers: hdrs,
-        body: JSON.stringify({ phone, customer_name: customerName || "" }),
+        body: JSON.stringify({ phone, invoice_id: invoiceId }),
       });
       if (!r.ok) return null;
       const { link } = await r.json();
@@ -3176,7 +3139,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
 
   const invoiceReminderWA = async (inv) => {
     if (!inv?.phone) { showNotif("⚠️ No. HP customer tidak tersedia untuk reminder"); return; }
-    const portalLink = await getPortalLink(inv.phone, inv.customer);
+    const portalLink = await getPortalLink(inv.phone, inv.id);
     const invoiceUrl = await uploadInvoicePDFForWA(inv, portalLink);
     const portalLine = portalLink ? `\n\n🔗 Riwayat & invoice Anda:\n${portalLink}` : "";
     const msg = `Halo ${inv.customer}, Terlampir Invoice Resmi Pekerjaan Kemaren senilai *${fmt(inv.total)}*.\n\nPembayaran Bisa Melalui Transfer ke:\n*${appSettings.bank_name || "BCA"} ${appSettings.bank_number || ""} a.n. ${appSettings.bank_holder || ""}*\n\nApabila sudah di Transfer Bole dikirimkan Bukti Pembayaran kesini untuk di Konfirmasi Pembayarannya ya Bapak / Ibu. Terima kasih! 🙏${portalLine}`;
@@ -3308,7 +3271,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
     if (!due) { setModalApproveInv(false); setPendingApproveInv(null); return; }
 
     // Generate PDF invoice baru → upload → kirim sebagai attachment provider aktif
-    const portalLink = await getPortalLink(inv.phone, inv.customer);
+    const portalLink = await getPortalLink(inv.phone, inv.id);
     const invoiceUrl = await uploadInvoicePDFForWA(inv, portalLink);
     const portalLine = portalLink ? `\n\n🔗 Riwayat & invoice Anda:\n${portalLink}` : "";
     const waMsg = `Halo ${inv.customer}, invoice *${appSettings.app_name || "AClean"} Service* telah disiapkan:\n\n🔧 ${inv.service || "Servis AC"}\n💰 Total: *${fmt(inv.total)}*\n📅 Jatuh tempo: ${due}\n\nPembayaran ke:\n*${appSettings.bank_name || "BCA"} ${appSettings.bank_number || ""} a.n. ${appSettings.bank_holder || ""}*\n\nTerima kasih! 🙏${portalLine}`;
@@ -4684,7 +4647,7 @@ export default function ACleanWebApp({ onEmergencyActivated }) {
           <DataConnectionBanner health={readHealth} warning={bootstrapWarning} loading={dataLoading} onRefresh={() => retryBootstrapRef.current?.()} />
           <ViewErrorBoundary>
             <Suspense fallback={<div style={{display:"flex",justifyContent:"center",alignItems:"center",minHeight:200,color:cs.muted,fontSize:14}}>Memuat...</div>}>
-              <WorkspaceContent menu={activeMenu}>{renderContent()}</WorkspaceContent>
+              <WorkspaceContent menu={activeMenu}>{mediaSessionUser === mediaUserId ? renderContent() : <p>Menyiapkan sesi…</p>}</WorkspaceContent>
             </Suspense>
           </ViewErrorBoundary>
         </div>

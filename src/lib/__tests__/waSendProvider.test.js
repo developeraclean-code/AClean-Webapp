@@ -1,3 +1,5 @@
+import { withStaffProfile } from "./fixtures/staffRequest.js";
+import { deliveryUrl, validDelivery } from "../../../api/_media-access.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendWa } from "../../../api/_handlers/wa.js";
 import { foto } from "../../../api/_handlers/foto.js";
@@ -12,6 +14,8 @@ const response = () => ({
 beforeEach(() => {
   clearWaProviderCache();
   selectedProvider = "whacenter";
+  vi.stubEnv("APP_URL", "https://app.aclean.id");
+  vi.stubEnv("INTERNAL_API_SECRET", "local-test-secret");
   vi.stubEnv("SUPABASE_URL", "https://db.example.test");
   vi.stubEnv("SUPABASE_SERVICE_KEY", "service-test-key");
   vi.stubEnv("FONNTE_TOKEN", "fonnte-test-token");
@@ -30,7 +34,7 @@ describe("send-wa provider routing", () => {
     }));
 
     const res = response();
-    await sendWa({ method: "POST", body: { phone: "081234567890", message: "invoice" } }, res);
+    await withStaffProfile(sendWa, { method: "POST", appClaims: {role:"Owner"}, body: { phone: "081234567890", message: "invoice" } }, res);
     expect(res.code).toBe(200);
     expect(res.body).toMatchObject({ success: true, provider: "whacenter" });
     expect(requests).toHaveLength(1);
@@ -50,14 +54,15 @@ describe("send-wa provider routing", () => {
 
     const pdfUrl = "https://app.aclean.id/api/foto?key=service-reports%2Freport.pdf&filename=Report.pdf";
     const res = response();
-    await sendWa({ method: "POST", body: { phone: "081234567890", message: "Report Card", url: pdfUrl, filename: "Report.pdf" } }, res);
+    await withStaffProfile(sendWa, { method: "POST", appClaims: {role:"Owner"}, body: { phone: "081234567890", message: "Report Card", url: pdfUrl, filename: "Report.pdf" } }, res);
 
     expect(res.code).toBe(200);
     expect(res.body).toMatchObject({ success: true, provider: "whacenter", withAttachment: true });
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe("https://app.whacenter.com/api/send");
     expect(requests[0].options.body.get("number")).toBe("6281234567890");
-    expect(requests[0].options.body.get("file")).toBe(pdfUrl);
+    const signed = new URL(requests[0].options.body.get("file"));
+    expect(validDelivery("service-reports/report.pdf", signed.searchParams.get("delivery"))).toBe(true);
   });
 
   it("adds the PDF filename when WhaCenter must fetch the stable foto proxy URL", async () => {
@@ -71,13 +76,15 @@ describe("send-wa provider routing", () => {
     }));
 
     const res = response();
-    await sendWa({ method: "POST", body: {
+    await withStaffProfile(sendWa, { method: "POST", appClaims: {role:"Owner"}, body: {
       phone: "081234567890", message: "Invoice", url: "https://app.aclean.id/api/foto?key=invoices/invoice-1.pdf",
       filename: "Invoice-1.pdf",
     } }, res);
 
     expect(res.code).toBe(200);
-    expect(requests[0].options.body.get("file")).toBe("https://app.aclean.id/api/foto?key=invoices%2Finvoice-1.pdf&filename=Invoice-1.pdf");
+    const signed = new URL(requests[0].options.body.get("file"));
+    expect(signed.searchParams.get("filename")).toBe("Invoice-1.pdf");
+    expect(validDelivery("invoices/invoice-1.pdf", signed.searchParams.get("delivery"))).toBe(true);
   });
 
   it("serves a proxy PDF with its requested filename using the uploader account ID fallback", async () => {
@@ -100,7 +107,7 @@ describe("send-wa provider routing", () => {
       json(value) { this.body = value; return this; },
     };
 
-    await foto({ method: "GET", query: { key: "service-reports/report.pdf", filename: "Report Card.pdf" } }, res);
+    await foto({ method: "GET", query: Object.fromEntries(new URL(deliveryUrl("service-reports/report.pdf", "Report Card.pdf")).searchParams) }, res);
 
     expect(res.code).toBe(200);
     expect(requests[0]).toContain("account-fallback.r2.cloudflarestorage.com");
@@ -117,7 +124,7 @@ describe("send-wa provider routing", () => {
     }));
 
     const res = response();
-    await sendWa({ method: "POST", body: { phone: "081234567890", message: "invoice" } }, res);
+    await withStaffProfile(sendWa, { method: "POST", appClaims: {role:"Owner"}, body: { phone: "081234567890", message: "invoice" } }, res);
     expect(res.code).toBe(502);
     expect(res.body.detail).toBe("WHACENTER_UNCERTAIN");
     expect(requests).toEqual(["https://app.whacenter.com/api/send"]);
@@ -133,7 +140,7 @@ describe("send-wa provider routing", () => {
     }));
 
     const res = response();
-    await sendWa({ method: "POST", body: { phone: "081234567890", message: "halo" } }, res);
+    await withStaffProfile(sendWa, { method: "POST", appClaims: {role:"Owner"}, body: { phone: "081234567890", message: "halo" } }, res);
     expect(res.code).toBe(200);
     expect(res.body).toMatchObject({ success: true, provider: "fonnte" });
     expect(requests).toHaveLength(1);
@@ -153,7 +160,7 @@ describe("send-wa provider routing", () => {
       return new Response(JSON.stringify({ status: true, data: { messages: [{ id: "wablas-accepted" }] } }), { status: 200 });
     }));
     const res = response();
-    await sendWa({ method: "POST", body: { phone: "081234567890", message: "Report Card", url: "https://files.example.test/report.pdf", filename: "Report.pdf" } }, res);
+    await withStaffProfile(sendWa, { method: "POST", appClaims: {role:"Owner"}, body: { phone: "081234567890", message: "Report Card", url: "https://files.example.test/report.pdf", filename: "Report.pdf" } }, res);
     expect(res.code).toBe(200);
     expect(res.body).toMatchObject({ success: true, provider: "wablas", providerId: "wablas-accepted", withAttachment: true, queued: true });
     expect(requests).toHaveLength(1);

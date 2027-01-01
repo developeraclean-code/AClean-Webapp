@@ -46,7 +46,7 @@ export async function sendDispatchWA(order, {
           const tokRes = await fetch("/api/generate-customer-token", {
             method: "POST", headers: hdrs,
             body: JSON.stringify({
-              phone: order.phone,
+              order_id: order.id, phone: order.phone,
               customer_name: order.customer,
               // Kirim maintenance_client_id agar API return link portal permanen (B2B)
               maintenance_client_id: order.maintenance_client_id || null,

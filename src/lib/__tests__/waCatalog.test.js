@@ -19,17 +19,17 @@ describe("Katalog WA", () => {
   it("reads the current price and image from saved records, ignoring client-supplied media", async () => {
     process.env.R2_CDN_URL = "https://cdn.example.test";
     const payload = await validateWorkspacePayload(fakeDb(), { phone: "081234567890", kind: "CATALOG", catalog_id: id, message: "Halo Pak", });
-    expect(payload).toMatchObject({ phone: "6281234567890", kind: "CATALOG", url: "https://cdn.example.test/catalog/example.jpg", message: "Halo Pak\n\nSOP Cleaning Service\n\nPembersihan unit indoor dan outdoor\n\nHarga: Rp 95.000" });
+    expect(payload).toMatchObject({ phone: "6281234567890", kind: "CATALOG", url: "https://app.aclean.id/api/foto?key=catalog%2Fexample.jpg", message: "Halo Pak\n\nSOP Cleaning Service\n\nPembersihan unit indoor dan outdoor\n\nHarga: Rp 95.000" });
     expect(payload).not.toHaveProperty("filename", "example.jpg");
     await expect(validateWorkspacePayload(fakeDb(), { phone: "081234567890", kind: "CATALOG", catalog_id: id, message: "Halo", url: "https://evil.test/image.jpg" })).rejects.toThrow("tersimpan");
   });
-  it("blocks inactive items, unavailable prices, and missing public media domain", async () => {
+  it("blocks inactive items and unavailable prices; supports private storage", async () => {
     process.env.R2_CDN_URL = "https://cdn.example.test";
     const body = { phone: "081234567890", kind: "CATALOG", catalog_id: id, message: "Halo" };
     await expect(validateWorkspacePayload(fakeDb({ ...item, is_active: false }), body)).rejects.toThrow("tidak aktif");
     await expect(validateWorkspacePayload(fakeDb(item, { price: 95000, is_active: false }), body)).rejects.toThrow("tidak aktif");
     delete process.env.R2_CDN_URL; delete process.env.R2_PUBLIC_URL;
-    await expect(validateWorkspacePayload(fakeDb(), body)).rejects.toThrow("Domain publik R2");
+    await expect(validateWorkspacePayload(fakeDb(), body)).resolves.toMatchObject({kind:"CATALOG"});
   });
   it("keeps the catalog preview and Fonnte payload aligned", async () => {
     expect(catalogPrice(item, [{ id: 24, price: 95000, is_active: true }])).toBe(95000);
