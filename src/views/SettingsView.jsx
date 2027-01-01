@@ -4,7 +4,7 @@ import { memo, useEffect, useState } from "react";
 import { cs } from "../theme/cs.js";
 import { saveAutomationToggle } from "../lib/settingsPersistence.js";
 import FieldReportReminderSettings from './FieldReportReminderSettings.jsx';
-import { APP_BASE_URL, normalizeAppBaseUrl } from "../lib/appUrl.js";
+import { CUSTOMER_PORTAL_BASE_URL } from "../lib/appUrl.js";
 
 const settingsInputStyle = {
   width: "100%", background: cs.surface, border: "1px solid " + cs.border,
@@ -1186,19 +1186,13 @@ function SettingsView({
             <div style={{ marginTop: 12 }}>
               <div style={{ fontSize: 11, color: cs.muted, marginBottom: 5, fontWeight: 600 }}>🔗 URL Customer Portal</div>
               <input
-                value={appSettings["customer_portal_url"] || ""}
-                onChange={e => setAppSettings(prev => ({ ...prev, customer_portal_url: e.target.value }))}
-                onBlur={async e => {
-                  const val = normalizeAppBaseUrl(e.target.value);
-                  setAppSettings(prev => ({ ...prev, customer_portal_url: val }));
-                  try { await supabase.from("app_settings").upsert({ key: "customer_portal_url", value: val }, { onConflict: "key" }); }
-                  catch (err) { console.warn("settings err:", err); }
-                }}
-                placeholder={APP_BASE_URL}
+                value={CUSTOMER_PORTAL_BASE_URL}
+                readOnly
+                aria-label="URL Customer Portal"
                 style={{ width: "100%", background: cs.surface, border: "1px solid " + cs.border, borderRadius: 9, padding: "9px 12px", color: cs.text, fontSize: 13, outline: "none", boxSizing: "border-box" }}
               />
               <div style={{ marginTop: 6, fontSize: 11, color: cs.muted }}>
-                URL ini dipakai cron untuk generate link /status/TOKEN yang dikirim ke customer via WA
+                Tautan customer memakai alamat ini dan token portal masing-masing.
               </div>
             </div>
 

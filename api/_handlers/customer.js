@@ -6,7 +6,7 @@ import { activeStaff, serviceRows } from "../_staff-access.js";
 import { sendSessionError } from "../_session-check.js";
 import { checkRateLimit } from "../_auth.js";
 import { validateAndNormalizePhone, buildPhoneVariants, sanitizeName } from "../_validate.js";
-import { APP_BASE_URL, normalizeAppBaseUrl } from "../../src/lib/appUrl.js";
+import { customerPortalUrl } from "../../src/lib/appUrl.js";
 
 // ── CUSTOMER-STATUS (PUBLIC — portal customer /status/<token>) ──
 export async function customerStatus(req, res) {
@@ -213,7 +213,7 @@ export async function generateCustomerToken(req, res) {
       const mcRows = await mcRes.json();
       const mc = mcRows[0];
       if (mc?.portal_token && mc.token_active && (mc.token_expires_at == null || Date.parse(mc.token_expires_at) > Date.now())) {
-        const link = `${APP_BASE_URL}/status/${mc.portal_token}`;
+        const link = customerPortalUrl(mc.portal_token);
         return res.status(200).json({ ok: true, token: mc.portal_token, link, is_maintenance: true, client_name: mc.name });
       }
     }
@@ -249,12 +249,6 @@ export async function generateCustomerToken(req, res) {
     return res.status(503).json({ error: "Penyimpanan tautan pelanggan belum terkonfirmasi" });
   }
 
-  // Nilai lama di database dinormalisasi agar tautan selalu menuju app Coolify.
-  let appUrl = normalizeAppBaseUrl(process.env.APP_URL);
-  try {
-    const setRes = await fetch(`${SU}/rest/v1/app_settings?key=eq.customer_portal_url&select=value`, { headers });
-    if (setRes.ok) { const rows = await setRes.json(); if (rows[0]?.value) appUrl = normalizeAppBaseUrl(rows[0].value); }
-  } catch { /* fallback ke APP_URL */ }
-  const link = `${appUrl}/status/${token}`;
+  const link = customerPortalUrl(token);
   return res.status(200).json({ ok: true, token, link, expires_at: expiresAt });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_BASE_URL, normalizeAppBaseUrl } from "../appUrl.js";
+import { APP_BASE_URL, customerPortalUrl, normalizeAppBaseUrl } from "../appUrl.js";
 
 describe("app URL cutover", () => {
   it.each([
@@ -17,5 +17,9 @@ describe("app URL cutover", () => {
 
   it("fails closed to the Coolify app for invalid values", () => {
     expect(normalizeAppBaseUrl("not a URL")).toBe(APP_BASE_URL);
+  });
+
+  it.each(["a".repeat(48), "mtk_" + "b".repeat(40), "ptk_" + "c".repeat(40)])("uses the customer domain for token %s", token => {
+    expect(customerPortalUrl(token)).toBe(`https://status.aclean.id/${token}`);
   });
 });

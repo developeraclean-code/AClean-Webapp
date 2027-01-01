@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { customerPortalUrl } from "../../lib/appUrl.js";
 import { cs } from "../../theme/cs.js";
 import * as S from "../utils/styles.js";
 import { useProject } from "../context/ProjectContext.jsx";
@@ -122,7 +123,7 @@ export default function ProjectListView() {
 function PortalManager({ p, updateProject, close, toast }) {
   const [token, setToken] = useState(p.portalToken || "");
   const [active, setActive] = useState(!!p.tokenActive);
-  const link = token ? `https://app.aclean.id/status/${token}` : "";
+  const link = token ? customerPortalUrl(token) : "";
 
   const generate = () => {
     const t = genToken();

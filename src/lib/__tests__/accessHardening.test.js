@@ -54,7 +54,11 @@ beforeEach(async () => {
     }
     if (u.host !== "db.invalid") throw new Error("Unexpected external request");
     if (u.pathname.endsWith("/rl_hit")) return Response.json(1);
-    if (method !== "GET") { writes.push({path:u.pathname,method}); return Response.json({}); }
+    if (method !== "GET") {
+      writes.push({path:u.pathname,method});
+      if (u.pathname.endsWith("/customer_tokens") && method === "PATCH") return Response.json([{token:JSON.parse(options.body).token}]);
+      return Response.json({});
+    }
     const name = u.pathname.split("/").at(-1);
     let data = rows[name] || [];
     for (const [k,v] of u.searchParams) {
@@ -119,9 +123,17 @@ describe("authorization across the unified API",()=>{
     expect((await call("generate-customer-token",{user:admin,body:{...body,phone:"6281334567890"}})).code).toBe(409);
     const ok=await call("generate-customer-token",{user:admin,body});
     expect(ok.body.token).toBe(rows.maintenance_clients[0].portal_token);
+    expect(ok.body.link).toBe(`https://status.aclean.id/${rows.maintenance_clients[0].portal_token}`);
     rows.maintenance_clients[0].token_active=false;
     expect((await call("generate-customer-token",{user:admin,body})).code).toBe(403);
     expect(writes).toEqual([]);
+  });
+  it("issues invoice customer links using the customer domain",async()=>{
+    rows.invoices=[{id:"INV",phone:"6281234567890",customer:"A"}];
+    rows.customer_tokens[0].id="TOKEN-A";
+    const result=await call("generate-customer-token",{user:admin,body:{invoice_id:"INV"}});
+    expect(result.code).toBe(200);
+    expect(result.body.link).toBe(`https://status.aclean.id/${aToken}`);
   });
   it("returns only assigned client fields and denies other unit lists",async()=>{
     const data=await call("maintenance",{user:tech,body:{action:"list-clients",job_id:"JOB-A"}});

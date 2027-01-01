@@ -52,12 +52,9 @@ const FieldEmergencyReportView = lazy(() => import('./views/FieldEmergencyReport
 // Deteksi path token portal — render portal tanpa App shell.
 // Customer portal: /status/<48-hex> atau /<48-hex>
 const pathMatch = window.location.pathname.match(/^\/(?:status\/)?([a-f0-9]{48})$/)
-// Maintenance portal B2B — dua format didukung:
-//   Baru: /status/mtk_xxxxx  (app.aclean.id/status/mtk_xxx)
-//   Lama: /m/mtk_xxxxx       (backward compat — QR lama / link yang sudah terlanjur dibagikan)
-const maintMatch = window.location.pathname.match(/^\/(?:status\/|m\/)(mtk_[a-z0-9]{40})$/)
-// Project portal — /p/ptk_xxxxx atau /status/ptk_xxxxx
-const projMatch = window.location.pathname.match(/^\/(?:status\/|p\/)(ptk_[a-z0-9]{40})$/)
+// Tautan lama /status/, /m/, dan /p/ tetap diterima.
+const maintMatch = window.location.pathname.match(/^\/(?:status\/|m\/)?(mtk_[a-z0-9]{40})$/)
+const projMatch = window.location.pathname.match(/^\/(?:status\/|p\/)?(ptk_[a-z0-9]{40})$/)
 
 // Jika cache lama masih membuka domain customer lama tanpa token yang valid,
 // redirect ke landing page agar tidak tampil halaman login internal

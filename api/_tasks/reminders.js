@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { dispatchWorkspaceMessage, deliverWorkspaceMessage } from "../_wa-workspace.js";
 import { validateAndNormalizePhone } from "../_validate.js";
 import { sb, sendWA, isCronJobEnabled, fmt, daysSince, log, OWNER_PHONE } from "./_shared.js";
-import { APP_BASE_URL, normalizeAppBaseUrl } from "../../src/lib/appUrl.js";
+import { customerPortalUrl } from "../../src/lib/appUrl.js";
 
 // ══════════════════════════════════════════════════
 // TASK 1: Invoice Reminder (default)
@@ -185,7 +185,7 @@ export async function taskStock() {
 // TASK 10: Servis Reminder — customer >90 hari tidak servis
 // ══════════════════════════════════════════════════
 export async function taskServisReminder() {
-  const { data: togData } = await sb.from("app_settings").select("key,value").in("key",["servis_reminder_enabled","cron_jobs","customer_portal_enabled","voucher_winback_enabled","customer_portal_url"]);
+  const { data: togData } = await sb.from("app_settings").select("key,value").in("key",["servis_reminder_enabled","cron_jobs","customer_portal_enabled","voucher_winback_enabled"]);
   const togMap = Object.fromEntries((togData||[]).map(s=>[s.key,s.value]));
 
   if (!isCronJobEnabled(togMap, "servis_reminder_enabled") || togMap["servis_reminder_enabled"] !== "true") {
@@ -197,7 +197,6 @@ export async function taskServisReminder() {
     return { skipped: true };
   }
 
-  const APP_URL = normalizeAppBaseUrl(togMap["customer_portal_url"] || process.env.APP_URL);
   const today = new Date();
   const cutoff = new Date(today.getTime() - 90*24*60*60*1000).toISOString().slice(0,10);
 
@@ -240,7 +239,7 @@ export async function taskServisReminder() {
     }
 
     const lastServiceFmt = new Date(c.last_service).toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"});
-    const link = `${APP_URL}/status/${token}`;
+    const link = customerPortalUrl(token);
     const msg =
       `Halo ${c.name}! 👋\n\n` +
       `AC Anda terakhir dirawat ${daysSince} hari lalu (${lastServiceFmt}).\n\n` +
@@ -498,7 +497,7 @@ export async function taskWeeklyReport() {
 // ══════════════════════════════════════════════════
 export async function taskMorningDispatch() {
   const { data: togData } = await sb.from("app_settings").select("key,value")
-    .in("key", ["morning_dispatch_enabled", "cron_jobs", "customer_portal_enabled", "customer_portal_url"]);
+    .in("key", ["morning_dispatch_enabled", "cron_jobs", "customer_portal_enabled"]);
   const togMap = Object.fromEntries((togData || []).map(s => [s.key, s.value]));
 
   if (!isCronJobEnabled(togMap, "morning_dispatch_enabled") || togMap["morning_dispatch_enabled"] !== "true") {
@@ -510,7 +509,6 @@ export async function taskMorningDispatch() {
     return { skipped: true };
   }
 
-  const APP_URL = normalizeAppBaseUrl(togMap["customer_portal_url"] || process.env.APP_URL);
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" }); // YYYY-MM-DD WIB
 
   // Ambil order hari ini: ada teknisi, ada phone, belum dapat portal WA
@@ -545,7 +543,7 @@ export async function taskMorningDispatch() {
 
       let link, isMaintenanceLink = false;
       if (isMaintenance) {
-        link = `${APP_BASE_URL}/status/${mc.portal_token}`;
+        link = customerPortalUrl(mc.portal_token);
         isMaintenanceLink = true;
       } else {
         // Generate / refresh customer token reguler
@@ -563,7 +561,7 @@ export async function taskMorningDispatch() {
             await sb.from("customer_tokens").insert({ phone: order.phone, token, expires_at: expiresAt, customer_name: order.customer });
           }
         }
-        link = `${APP_URL}/status/${token}`;
+        link = customerPortalUrl(token);
       }
 
       const tgl = new Date(order.date).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
@@ -612,7 +610,7 @@ export async function taskMorningDispatch() {
 // TASK 9: Rating Prompt H+1 — cek order COMPLETED kemarin, kirim WA minta rating
 // ══════════════════════════════════════════════════
 export async function taskRatingPrompt() {
-  const { data: togData } = await sb.from("app_settings").select("key,value").in("key",["rating_prompt_enabled","cron_jobs","customer_portal_enabled","voucher_loyalty_enabled","customer_portal_url"]);
+  const { data: togData } = await sb.from("app_settings").select("key,value").in("key",["rating_prompt_enabled","cron_jobs","customer_portal_enabled","voucher_loyalty_enabled"]);
   const togMap = Object.fromEntries((togData||[]).map(s=>[s.key,s.value]));
 
   if (!isCronJobEnabled(togMap, "rating_prompt_enabled") || togMap["rating_prompt_enabled"] !== "true") {
@@ -624,7 +622,6 @@ export async function taskRatingPrompt() {
     return { skipped: true };
   }
 
-  const APP_URL = normalizeAppBaseUrl(togMap["customer_portal_url"] || process.env.APP_URL);
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0,10);
 
   // Order COMPLETED/INVOICE_APPROVED kemarin, ada phone, belum dapat rating
@@ -664,7 +661,7 @@ export async function taskRatingPrompt() {
       }
     }
 
-    const link = `${APP_URL}/status/${token}#rating`;
+    const link = `${customerPortalUrl(token)}#rating`;
     const msg =
       `Halo ${o.customer}! 😊\n\n` +
       `Terima kasih telah mempercayakan servis AC ke AClean.\n\n` +

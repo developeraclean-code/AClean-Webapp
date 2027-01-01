@@ -1,4 +1,5 @@
 import qrcode from "qrcode-generator";
+import { customerPortalUrl } from "../lib/appUrl.js";
 import { GroupedTabs } from "../components/WorkspaceUI.jsx";
 import { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { cs } from "../theme/cs.js";
@@ -154,7 +155,6 @@ const QuotationPDFModule = lazy(() =>
   }))
 );
 
-const PORTAL_BASE = "https://app.aclean.id/status/";
 const AC_TYPES = MAINT_AC_TYPES;
 const AC_TYPE_LABELS = MAINT_AC_TYPE_LABELS;
 const REFRIGERANTS = ["R32", "R410A", "R22"];
@@ -1340,8 +1340,7 @@ function portalQrData(url) {
 }
 
 function UnitQrModal({ unit, sel, onClose }) {
-  const portalBase = "https://app.aclean.id/status/";
-  const url = portalBase + (sel.portal_token || "");
+  const url = customerPortalUrl(sel.portal_token || "");
   const unitUrl = url + "?unit=" + encodeURIComponent(unit.unit_code);
   const qr = portalQrData(unitUrl);
   return (
@@ -2352,7 +2351,7 @@ export function InvoiceTab({ sel, units, logs, setLogs, priceListData = [], call
 function PortalTab({ sel, setSel, call, showNotif, showConfirm, isOwner, onChanged }) {
   const [c, setC] = useState(sel);
   useEffect(() => { setC(sel); }, [sel]);
-  const url = PORTAL_BASE + (c.portal_token || "");
+  const url = customerPortalUrl(c.portal_token || "");
   const patch = async (upd) => {
     try {
       const j = await call("update-client", { id: c.id, ...upd });

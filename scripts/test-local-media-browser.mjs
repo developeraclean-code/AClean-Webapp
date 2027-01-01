@@ -38,11 +38,13 @@ try {
   const context = await browser.newContext({ baseURL: base, serviceWorkers: "block" });
   await context.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   const page = await context.newPage();
-  await page.goto("/status/" + token);
+  await page.goto("/" + token);
   const photo = page.locator('img[src*="portal-foto"]').first();
   await photo.scrollIntoViewIfNeeded({ timeout: 15000 });
   await page.waitForFunction(() => document.querySelector('img[src*="portal-foto"]')?.naturalWidth === 2);
   const src = await photo.getAttribute("src");
+  await page.goto("/status/" + token);
+  await page.locator('img[src*="portal-foto"]').first().waitFor();
   assert.equal(new URL(src, base).searchParams.get("key"), key);
   assert.ok(!src.includes(token));
   const jar = await context.cookies();
@@ -65,7 +67,18 @@ try {
   profile.active = true;
   assert.equal(await status("/api/get-api-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "clear-media-session" }) }), 204);
   assert.equal(await status(staffUrl), 401);
-  console.log("PASS Chromium: project image, isolated portal, revocation, staff image, deactivation and logout.");
+  await page.route("**/api/m-portal?*", route => route.fulfill({ json: { client: { name: "Klien Uji" }, units: [], logs: [], followups: [], summary: {} } }));
+  for (const prefix of ["/", "/m/", "/status/"]) {
+    await page.goto(prefix + "mtk_" + "b".repeat(40));
+    await page.getByText("Klien Uji").first().waitFor();
+  }
+  await page.route("**/api/customer-status?*", route => route.fulfill({ json: { customer_name: "Pelanggan Uji", orders: [], invoices: [], reports: [] } }));
+  await page.route("**/api/customer-vouchers?*", route => route.fulfill({ json: { vouchers: [] } }));
+  for (const prefix of ["/", "/status/"]) {
+    await page.goto(prefix + "c".repeat(48));
+    await page.getByText("Pelanggan Uji").first().waitFor();
+  }
+  console.log("PASS Chromium: portal baru dan lama, isolasi media, penonaktifan dan logout.");
 } finally {
   await browser?.close();
   server.closeAllConnections();

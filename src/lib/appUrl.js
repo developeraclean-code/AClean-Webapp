@@ -1,4 +1,9 @@
 export const APP_BASE_URL = "https://app.aclean.id";
+export const CUSTOMER_PORTAL_BASE_URL = "https://status.aclean.id";
+
+export function customerPortalUrl(token) {
+  return `${CUSTOMER_PORTAL_BASE_URL}/${encodeURIComponent(token)}`;
+}
 
 const LEGACY_APP_HOSTS = new Set([
   "a-clean-webapp.vercel.app",
