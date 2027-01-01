@@ -272,7 +272,7 @@ export async function receiveWa(req, res) {
       const routeName = String(req.query?.route || "");
       const routeProvider = routeName === "whacenter-webhook" ? "whacenter" : routeName === "wablas-webhook" ? "wablas" : "fonnte";
       // Verify a provider-specific secret before reading settings or touching
-      // any database-backed limiter. The legacy Fonnte secret remains optional.
+      // any database-backed limiter. Missing configuration fails closed.
       const webhookSecret = routeProvider === "whacenter" ? process.env.WHACENTER_WEBHOOK_SECRET
         : routeProvider === "wablas" ? process.env.WABLAS_WEBHOOK_SECRET
           : (process.env.FONNTE_WEBHOOK_SECRET || process.env.WA_WEBHOOK_SECRET);
@@ -280,14 +280,14 @@ export async function receiveWa(req, res) {
       const headerToken = req.headers["x-webhook-token"];
       const provided = queryToken || headerToken || "";
       const tokenSource = queryToken ? "query" : headerToken ? "header" : "missing";
-      if (routeProvider !== "fonnte" && !webhookSecret) {
+      if (!webhookSecret) {
         console.warn("[receive-wa] webhook secret missing", JSON.stringify({
           route: routeProvider,
           token_source: tokenSource,
           token_present: Boolean(provided),
           secret_configured: false,
         }));
-        return res.status(503).json({ error: `${routeProvider === "wablas" ? "WABLAS" : "WHACENTER"}_WEBHOOK_SECRET belum dikonfigurasi di server` });
+        return res.status(503).json({ error: `${routeProvider.toUpperCase()}_WEBHOOK_SECRET belum dikonfigurasi di server` });
       }
       if (webhookSecret) {
         let ok = false;

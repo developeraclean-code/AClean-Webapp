@@ -104,11 +104,12 @@ export async function setWaProvider(req, res) {
   if (callerRole !== "Owner") return res.status(403).json({ error: "Hanya Owner yang dapat mengganti provider WhatsApp" });
 
   const webhookSecretName = provider === "whacenter" ? "WHACENTER_WEBHOOK_SECRET"
-    : provider === "wablas" ? "WABLAS_WEBHOOK_SECRET" : null;
-  if (webhookSecretName && !process.env[webhookSecretName]) {
+    : provider === "wablas" ? "WABLAS_WEBHOOK_SECRET" : "FONNTE_WEBHOOK_SECRET";
+  const webhookSecret = process.env[webhookSecretName] || (provider === "fonnte" ? process.env.WA_WEBHOOK_SECRET : "");
+  if (!webhookSecret) {
     return res.status(409).json({ success: false, provider_saved: false, provider, error: `${webhookSecretName} belum dikonfigurasi di server` });
   }
-  if (webhookSecretName && /https?:\/\/|\s|[?&]token=|["']/i.test(process.env[webhookSecretName])) {
+  if (/https?:\/\/|\s|[?&]token=|["']/i.test(webhookSecret)) {
     return res.status(409).json({ success: false, provider_saved: false, provider, error: `${webhookSecretName} harus berisi token saja, tanpa URL, tanda kutip, atau spasi` });
   }
   const connection = await testWaProvider(provider);

@@ -58,7 +58,7 @@ export async function mergedInvoiceWA(invList, {
       );
       return { ok: true, audited: result.audited };
     } else {
-      showNotif(`⚠️ Gagal kirim WA ke ${customer} — cek koneksi Fonnte`);
+      showNotif(`⚠️ Gagal kirim WA ke ${customer} — cek koneksi provider WhatsApp yang aktif`);
       return { ok: false, error: "send_failed", retryContext: { invList: sorted } };
     }
 }

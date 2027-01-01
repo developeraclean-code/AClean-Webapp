@@ -78,7 +78,11 @@ export async function sendDispatchWA(order, {
                 `• Lokasi   : ${order.address || "-"}\n\n` +
                 `🔗 Pantau status tim secara langsung:\n${link}\n\n` +
                 `Link aktif 30 hari sejak Pemesanan Anda. Detail Service, Pembayaran, Complain dan History Pengerjaan Di Lokasi. Jika Ada Pertanyaan? Balas pesan ini.\n— ${appName} Service`;
-            await sendWA(order.phone, portalMsg);
+            const customerSent = await sendWA(order.phone, portalMsg);
+            if (!customerSent) {
+              showNotif("⚠️ Link portal belum terkirim ke customer. Periksa pengiriman WhatsApp.");
+              return;
+            }
             // Tandai portal WA sudah dikirim agar cron morning-dispatch tidak kirim dobel
             await supabase.from("orders").update({ portal_wa_sent_at: new Date().toISOString() }).eq("id", order.id);
             const logLabel = is_maintenance ? "MAINTENANCE_PORTAL_LINK_SENT" : "PORTAL_LINK_SENT";

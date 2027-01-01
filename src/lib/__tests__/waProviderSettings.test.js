@@ -58,6 +58,15 @@ describe("Owner WhatsApp provider setting", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("does not activate Fonnte without a configured webhook secret", async () => {
+    vi.stubEnv("FONNTE_WEBHOOK_SECRET", "");
+    vi.stubEnv("WA_WEBHOOK_SECRET", "");
+    const res = response();
+    await setWaProvider({ method: "POST", appClaims: { role: "Owner" }, body: { provider: "fonnte" } }, res);
+    expect(res.code).toBe(409);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("saves WABLAS only after connectivity succeeds and keeps secrets server-side", async () => {
     const res = response();
     await setWaProvider({ method: "POST", appClaims: { role: "Owner" }, body: { provider: "wablas" } }, res);

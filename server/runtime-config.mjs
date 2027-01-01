@@ -1,12 +1,13 @@
 // Fail closed before binding a public listener. Do not print secret values.
 export function validateRuntimeConfig(env = process.env) {
   // cron-reminder imports _tasks/_shared.js at startup, which requires OWNER_PHONE.
-  const required = ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'INTERNAL_API_SECRET', 'FONNTE_WEBHOOK_SECRET', 'CRON_SECRET', 'OWNER_PHONE', 'APP_URL', 'ALLOWED_ORIGIN'];
+  const required = ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'INTERNAL_API_SECRET', 'CRON_SECRET', 'OWNER_PHONE', 'APP_URL', 'ALLOWED_ORIGIN'];
   const missing = required.filter(name => !String(env[name] || '').trim());
   if (!env.SUPABASE_ANON_KEY && !env.VITE_SUPABASE_ANON_KEY) missing.push('SUPABASE_ANON_KEY');
   if (missing.length) throw new Error(`Self-host konfigurasi belum lengkap: ${missing.join(', ')}`);
   if (String(env.INTERNAL_API_SECRET).length < 32) throw new Error('INTERNAL_API_SECRET minimal 32 karakter');
-  if (String(env.FONNTE_WEBHOOK_SECRET).length < 32) throw new Error('FONNTE_WEBHOOK_SECRET minimal 32 karakter');
+  if (env.FONNTE_WEBHOOK_SECRET && String(env.FONNTE_WEBHOOK_SECRET).length < 32) throw new Error('FONNTE_WEBHOOK_SECRET minimal 32 karakter');
+  if (!env.FONNTE_WEBHOOK_SECRET && env.WA_WEBHOOK_SECRET && String(env.WA_WEBHOOK_SECRET).length < 32) throw new Error('WA_WEBHOOK_SECRET minimal 32 karakter');
   if (String(env.CRON_SECRET).length < 32) throw new Error('CRON_SECRET minimal 32 karakter');
   let appUrl, allowedOrigin;
   try {

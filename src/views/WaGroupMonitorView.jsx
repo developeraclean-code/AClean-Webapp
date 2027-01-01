@@ -186,7 +186,9 @@ export default function WaGroupMonitorView({ currentUser, supabase, showNotif, s
   };
 
   const handleWhitelistDiscovered = async (item) => {
-    const name = window.prompt("Beri nama grup ini (boleh apa saja):", `Grup ${(item.sample_sender_name || "WA").slice(0, 30)}`);
+    const name = waProvider === "whacenter"
+      ? window.prompt("Masukkan nama grup persis seperti di WhatsApp untuk pengiriman WhaCenter:", "")
+      : window.prompt("Beri nama grup ini:", `Grup ${(item.sample_sender_name || "WA").slice(0, 30)}`);
     if (!name?.trim()) return;
     try {
       const { error: e1 } = await supabase.from("wa_monitored_groups").upsert({
@@ -457,12 +459,12 @@ export default function WaGroupMonitorView({ currentUser, supabase, showNotif, s
               {groups.length} grup terdaftar · {groups.filter(g => g.enabled).length} aktif
             </div>
             <div style={{ display: "flex", gap: 8 }}>
-              <button onClick={fetchFonnteGroups} disabled={syncing || waProvider !== "fonnte"} title={waProvider === "fonnte" ? "Ambil daftar grup dari perangkat Fonnte" : "Provider ini belum menyediakan sinkronisasi daftar grup otomatis di aplikasi; tambahkan group ID secara manual"} style={{
+              <button onClick={waProvider === "fonnte" ? () => fetchFonnteGroups() : () => setActiveTab("discovery")} disabled={syncing} title={waProvider === "fonnte" ? "Ambil daftar grup dari perangkat Fonnte" : "Lihat grup yang terdeteksi dari pesan masuk"} style={{
                 background: "#10b98122", border: "1px solid #10b98155", color: "#10b981", borderRadius: 8,
-                padding: "8px 14px", fontSize: 12, cursor: syncing || waProvider !== "fonnte" ? "not-allowed" : "pointer", fontWeight: 700,
-                opacity: syncing || waProvider !== "fonnte" ? 0.45 : 1,
+                padding: "8px 14px", fontSize: 12, cursor: syncing ? "not-allowed" : "pointer", fontWeight: 700,
+                opacity: syncing ? 0.45 : 1,
               }}>
-                {syncing ? "⏳ Sync..." : waProvider === "fonnte" ? "🔄 Sync dari Fonnte" : `🔒 Sync otomatis khusus Fonnte`}
+                {syncing ? "⏳ Sync..." : waProvider === "fonnte" ? "🔄 Sync dari Fonnte" : "🔍 Grup terdeteksi"}
               </button>
               <button onClick={() => setAddForm({ group_id: "", group_name: "", description: "", capture_all: false, forward_to_owner: false, notify_keywords: "" })}
                 style={{
@@ -474,7 +476,7 @@ export default function WaGroupMonitorView({ currentUser, supabase, showNotif, s
             </div>
           </div>
           {waProvider !== "fonnte" && <div role="note" style={{ fontSize: 11, color: cs.muted, padding: "0 2px" }}>
-            {waProvider === "wablas" ? "WABLAS: masukkan group ID melalui Tambah Manual. Pesan masuk tetap mengikuti daftar grup yang diaktifkan." : "WhaCenter: masukkan group ID dan nama grup melalui Tambah Manual."}
+            {waProvider === "wablas" ? "Grup terdeteksi setelah staf terdaftar mengirim pesan ke grup. Periksa sebelum menambahkannya." : "Grup terdeteksi setelah staf terdaftar mengirim pesan ke grup. Gunakan nama persis seperti di WhatsApp untuk pengiriman WhaCenter."}
           </div>}
 
           {/* Form tambah */}
@@ -483,7 +485,7 @@ export default function WaGroupMonitorView({ currentUser, supabase, showNotif, s
               <div style={{ fontSize: 13, fontWeight: 700, color: cs.accent }}>Tambah Grup Baru</div>
               <div style={{ display: "grid", gap: 8 }}>
                 <div>
-                  <div style={{ fontSize: 11, color: cs.muted, marginBottom: 3 }}>Group ID (dari Fonnte) *</div>
+                  <div style={{ fontSize: 11, color: cs.muted, marginBottom: 3 }}>Group ID dari provider WhatsApp *</div>
                   <input value={addForm.group_id} onChange={e => setAddForm(f => ({ ...f, group_id: e.target.value }))}
                     placeholder="cth: 1234567890-1234567890@g.us atau 1234567890"
                     style={{ width: "100%", background: cs.surface, border: "1px solid " + cs.border, borderRadius: 6, padding: "8px 10px", color: cs.text, fontSize: 12, outline: "none" }} />

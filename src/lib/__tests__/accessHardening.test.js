@@ -4,6 +4,8 @@ import router from "../../../api/[route].js";
 import { signAppToken } from "../../../api/_auth.js";
 import { deliveryUrl, mediaCookie } from "../../../api/_media-access.js";
 import { setPortalMediaSession } from "../../../api/_portal-media-access.js";
+import { sendDispatchWA } from "../dispatchWa.js";
+import { mergedInvoiceWA } from "../mergedInvoiceWa.js";
 
 const admin = "00000000-0000-4000-8000-000000000010";
 const owner = "00000000-0000-4000-8000-000000000011";
@@ -134,6 +136,69 @@ describe("authorization across the unified API",()=>{
     const result=await call("generate-customer-token",{user:admin,body:{invoice_id:"INV"}});
     expect(result.code).toBe(200);
     expect(result.body.link).toBe(`https://status.aclean.id/${aToken}`);
+  });
+  it("passes the issued link to a merged invoice message and PDF",async()=>{
+    rows.invoices=[{id:"INV-A",phone:"6281234567890",customer:"A"}];
+    rows.customer_tokens[0].id="TOKEN-A";
+    const getPortalLink=async (phone, invoice_id)=>(await call("generate-customer-token",{user:admin,body:{phone,invoice_id}})).body.link;
+    const sendDocumentWA=vi.fn().mockResolvedValue({ok:true,audited:true});
+    const uploadMergedInvoicePDFForWA=vi.fn().mockResolvedValue({url:"https://app.invalid/api/foto?key=invoices%2Ffixture.pdf",filename:"invoice.pdf"});
+    const result=await mergedInvoiceWA([
+      {id:"INV-A",phone:"6281234567890",customer:"A",total:100,created_at:"2026-12-01"},
+      {id:"INV-B",phone:"6281234567890",customer:"A",total:200,created_at:"2026-12-02"},
+    ], {getPortalLink,uploadMergedInvoicePDFForWA,sendDocumentWA,addAgentLog:vi.fn(),showNotif:vi.fn(),
+      samePhone:(a,b)=>a===b,fmt:String,currentUser:{name:"Fixture"},appSettings:{}});
+    const link=`https://status.aclean.id/${aToken}`;
+    expect(result.ok).toBe(true);
+    expect(uploadMergedInvoicePDFForWA.mock.calls[0][1]).toBe(link);
+    expect(sendDocumentWA.mock.calls[0][0]).toMatchObject({phone:"6281234567890",attachment:{filename:"invoice.pdf"}});
+    expect(sendDocumentWA.mock.calls[0][0].message).toContain(link);
+  });
+  it("reports a merged invoice failure without naming a different provider",async()=>{
+    const showNotif=vi.fn();
+    const result=await mergedInvoiceWA([
+      {id:"INV-A",phone:"6281234567890",customer:"A",total:100},
+      {id:"INV-B",phone:"6281234567890",customer:"A",total:200},
+    ], {getPortalLink:async()=>null,uploadMergedInvoicePDFForWA:async()=>null,
+      sendDocumentWA:async()=>({ok:false}),addAgentLog:vi.fn(),showNotif,
+      samePhone:(a,b)=>a===b,fmt:String,currentUser:{name:"Fixture"},appSettings:{}});
+    expect(result.ok).toBe(false);
+    expect(showNotif.mock.calls.at(-1)[0]).toContain("provider WhatsApp yang aktif");
+    expect(showNotif.mock.calls.at(-1)[0]).not.toContain("Fonnte");
+  });
+  it.each([false,true])("passes the issued %s maintenance link to customer dispatch",async isMaintenance=>{
+    if (!isMaintenance) {
+      rows.orders[0].maintenance_client_id=null;
+      rows.customer_tokens[0].id="TOKEN-A";
+    }
+    const backend=globalThis.fetch;
+    globalThis.fetch=vi.fn((url,options)=>String(url)==="/api/generate-customer-token"
+      ? call("generate-customer-token",{user:admin,body:JSON.parse(options.body)}).then(r=>Response.json(r.body,{status:r.code}))
+      : backend(url,options));
+    const sendWA=vi.fn().mockResolvedValue(true);
+    const supabase={from:()=>({insert:async()=>({}),update:()=>({eq:async()=>({})})})};
+    await sendDispatchWA({id:"JOB-A",phone:"6281234567890",customer:"A",teknisi:"Tim A",date:"2026-12-30",time:"09:00"},
+      {_apiHeaders:async()=>({}),addAgentLog:vi.fn(),appSettings:{customer_portal_enabled:"true"},currentUser:{name:"Admin"},
+        sendWA,showNotif:vi.fn(),supabase,teknisiData:[{name:"Tim A",phone:"6281111111111"}]});
+    const token=isMaintenance ? rows.maintenance_clients[0].portal_token : aToken;
+    expect(sendWA).toHaveBeenCalledTimes(2);
+    expect(sendWA.mock.calls[1][0]).toBe("6281234567890");
+    expect(sendWA.mock.calls[1][1]).toContain(`https://status.aclean.id/${token}`);
+  });
+  it("does not mark a customer portal message sent when the provider reports failure",async()=>{
+    const backend=globalThis.fetch;
+    globalThis.fetch=vi.fn((url,options)=>String(url)==="/api/generate-customer-token"
+      ? call("generate-customer-token",{user:admin,body:JSON.parse(options.body)}).then(r=>Response.json(r.body,{status:r.code}))
+      : backend(url,options));
+    const sendWA=vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const update=vi.fn(()=>({eq:async()=>({})}));
+    const supabase={from:()=>({insert:async()=>({}),update})};
+    const showNotif=vi.fn();
+    await sendDispatchWA({id:"JOB-A",phone:"6281234567890",customer:"A",teknisi:"Tim A",date:"2026-12-30",time:"09:00"},
+      {_apiHeaders:async()=>({}),addAgentLog:vi.fn(),appSettings:{customer_portal_enabled:"true"},currentUser:{name:"Admin"},
+        sendWA,showNotif,supabase,teknisiData:[{name:"Tim A",phone:"6281111111111"}]});
+    expect(update).not.toHaveBeenCalled();
+    expect(showNotif).toHaveBeenCalledWith(expect.stringContaining("belum terkirim"));
   });
   it("returns only assigned client fields and denies other unit lists",async()=>{
     const data=await call("maintenance",{user:tech,body:{action:"list-clients",job_id:"JOB-A"}});

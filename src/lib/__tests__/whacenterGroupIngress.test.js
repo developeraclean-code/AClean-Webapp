@@ -15,14 +15,18 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 let requests, expenses, locks, monitored, registered, expenseAi, selected;
 const run = async body => {
   const res = { code: null, body: null, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, setHeader: vi.fn() };
-  await receiveWa({ method: "POST", headers: {}, query: selected === "whacenter" ? { route: "whacenter-webhook", token: "synthetic-hook" } : {}, body }, res);
+  const query = selected === "whacenter" ? { route: "whacenter-webhook", token: "synthetic-hook" }
+    : selected === "wablas" ? { route: "wablas-webhook", token: "synthetic-wablas-hook" }
+      : { token: "synthetic-fonnte-hook" };
+  await receiveWa({ method: "POST", headers: {}, query, body }, res);
   return res;
 };
 beforeEach(() => {
   clearWaProviderCache(); requests = []; expenses = []; locks = new Set(); monitored = registered = expenseAi = true; selected = "whacenter";
   for (const [key, value] of Object.entries({ SUPABASE_URL: "https://db.invalid", SUPABASE_SERVICE_KEY: "synthetic",
-    WHACENTER_DEVICE_ID: "synthetic-device", WHACENTER_WEBHOOK_SECRET: "synthetic-hook", FONNTE_WEBHOOK_SECRET: "",
-    FONNTE_TOKEN: "synthetic-fonnte", OWNER_PHONE: "", OPENAI_API_KEY: "synthetic-never-used", LLM_API_KEY: "", ANTHROPIC_API_KEY: "" })) vi.stubEnv(key, value);
+    WHACENTER_DEVICE_ID: "synthetic-device", WHACENTER_WEBHOOK_SECRET: "synthetic-hook", FONNTE_WEBHOOK_SECRET: "synthetic-fonnte-hook",
+    FONNTE_TOKEN: "synthetic-fonnte", WABLAS_TOKEN: "synthetic-wablas", WABLAS_SECRET_KEY: "synthetic-key",
+    WABLAS_WEBHOOK_SECRET: "synthetic-wablas-hook", OWNER_PHONE: "", OPENAI_API_KEY: "synthetic-never-used", LLM_API_KEY: "", ANTHROPIC_API_KEY: "" })) vi.stubEnv(key, value);
   mocks.customer.mockReset(); mocks.upload.mockReset().mockResolvedValue({ ok: true, url: "/api/foto?key=wa-group/synthetic.jpg" });
   mocks.classify.mockReset().mockResolvedValue({ intent: "expense", confidence: "HIGH", model: "synthetic",
     data: { amount: 20000, date: new Date().toISOString().slice(0, 10), category: "petty_cash", subcategory: "Bensin Motor", merchant: "Synthetic" } });
@@ -73,6 +77,16 @@ it("keeps groups outside the whitelist out of costs and AI", async () => {
   monitored = false;
   expect((await run(photo)).body.reason).toBe("group_not_monitored");
   expect(expenses).toHaveLength(0); expect(mocks.classify).not.toHaveBeenCalled(); expect(mocks.upload).not.toHaveBeenCalled();
+});
+it.each(["whacenter", "wablas"])("discovers an unmonitored %s group from a registered member", async provider => {
+  selected = provider;
+  monitored = false;
+  const message = provider === "wablas"
+    ? { phone: group, isGroup: true, group: { sender: phone, subject: "Synthetic Finance" }, message: "hello", messageType: "text", id: "test-1" }
+    : { ...photo, message: "hello", message_type: "text", media: undefined };
+  const res = await run(message);
+  expect(res.body).toMatchObject({ status: "skipped", reason: "group_not_monitored", group_id: group, discovered: true });
+  expect(expenses).toHaveLength(0);
 });
 it("does not process an unregistered group member", async () => {
   registered = false;

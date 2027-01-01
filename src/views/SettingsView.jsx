@@ -670,14 +670,14 @@ function SettingsView({
 
           <div style={{ background: cs.surface, border: "1px solid " + cs.border, borderRadius: 8, padding: "10px 14px", marginBottom: 12, fontSize: 11, color: cs.muted }}>
             {waProviderDraft === "fonnte" ? <>
-              <b>Fonnte tetap tersedia.</b> Token tetap dibaca dari environment server <code>FONNTE_TOKEN</code>; pilihan di sini tidak mengubah token atau device Fonnte.
-              <div style={{ marginTop: 6 }}>Webhook Fonnte: <code>{window.location.origin}/api/receive-wa</code></div>
+              <b>Fonnte tetap tersedia.</b> Konfigurasikan <code>FONNTE_TOKEN</code> dan <code>FONNTE_WEBHOOK_SECRET</code> di server sebelum mengaktifkannya.
+              <div style={{ marginTop: 6 }}>Webhook Fonnte: <code>{window.location.origin}/api/receive-wa?token=&lt;FONNTE_WEBHOOK_SECRET&gt;</code></div>
             </> : waProviderDraft === "whacenter" ? <>
               <b>WhaCenter memakai jalur terpisah.</b> Set <code>WHACENTER_DEVICE_ID</code> dan <code>WHACENTER_WEBHOOK_SECRET</code> di environment server sebelum mengaktifkannya. Nilai rahasia tidak disimpan di browser atau <code>app_settings</code>.
               <div style={{ marginTop: 6 }}>Webhook WhaCenter: <code>{window.location.origin}/api/whacenter-webhook?token=&lt;WHACENTER_WEBHOOK_SECRET&gt;</code></div>
               <div style={{ marginTop: 6 }}>Webhook media menerima host WhaCenter. Host storage tujuan redirect (misalnya sin1.contabostorage.com) harus dimasukkan secara eksplisit ke <code>WHACENTER_MEDIA_HOSTS</code>.</div>
             </> : <>
-              <b>WABLAS mendukung pesan teks (maks. 1024 karakter), PDF, grup, pesan masuk, media, dan callback status.</b> Set <code>WABLAS_TOKEN</code>, <code>WABLAS_SECRET_KEY</code>, serta <code>WABLAS_WEBHOOK_SECRET</code> di environment server. Opsional: <code>WABLAS_DEVICE_ID</code>, <code>WABLAS_API_BASE_URL</code>, dan <code>WABLAS_MEDIA_HOSTS</code>. Rahasia tidak disimpan di browser atau <code>app_settings</code>. Sinkronisasi daftar grup otomatis tetap khusus Fonnte; untuk WABLAS, daftarkan group ID secara manual di Monitor WA.
+              <b>WABLAS mendukung pesan teks (maks. 1024 karakter), PDF, grup, pesan masuk, media, dan callback status.</b> Set <code>WABLAS_TOKEN</code>, <code>WABLAS_SECRET_KEY</code>, serta <code>WABLAS_WEBHOOK_SECRET</code> di environment server. Opsional: <code>WABLAS_DEVICE_ID</code>, <code>WABLAS_API_BASE_URL</code>, dan <code>WABLAS_MEDIA_HOSTS</code>. Rahasia tidak disimpan di browser atau <code>app_settings</code>. Monitor WA dapat menampilkan grup yang terdeteksi dari pesan staf terdaftar.
               <div style={{ marginTop: 6 }}>Pasang URL ini sebagai webhook pesan masuk dan tracking di pengaturan device WABLAS: <code>{window.location.origin}/api/wablas-webhook?token=&lt;WABLAS_WEBHOOK_SECRET&gt;</code></div>
               <div style={{ marginTop: 6 }}>Host media WABLAS default diizinkan. Host CDN tambahan atau tujuan redirect harus ditambahkan ke <code>WABLAS_MEDIA_HOSTS</code>.</div>
             </>}

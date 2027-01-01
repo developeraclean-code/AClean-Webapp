@@ -680,7 +680,7 @@ function TabWa({ supabase }) {
       </div>
 
       <div style={{ background: cs.surface, border: `1px solid ${cs.border}`, borderRadius: 10, padding: 12, fontSize: 11, color: cs.muted, lineHeight: 1.6 }}>
-        ℹ️ <strong>Catatan:</strong> Delivery & failed metrics butuh callback dari Fonnte yang menulis ke <code>dispatch_logs.delivered_at</code> / <code>dispatch_logs.failed_reason</code>. Saat ini metric ini akan 0 sampai webhook callback diimplementasi.
+        ℹ️ <strong>Catatan:</strong> Metrik delivery dan gagal bergantung pada callback provider yang aktif dan pencatatan di <code>dispatch_logs.delivered_at</code> / <code>dispatch_logs.failed_reason</code>.
       </div>
     </div>
   );

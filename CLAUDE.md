@@ -267,6 +267,8 @@ migrations/               # SQL migration files (run manually in Supabase SQL Ed
 
 **Backend auth:** Frontend includes `X-Internal-Token` header (from `/api/get-api-token` exchange using Supabase JWT). Routes in `PUBLIC_ROUTES` skip this check.
 
+**Webhook dan grup WA (perubahan lokal 1 Januari 2027):** Server dapat dimulai tanpa secret Fonnte saat provider lain dipakai. Setiap webhook POST menolak permintaan bila secret provider belum tersedia. Discovery menampilkan grup yang mengirim pesan dari staf aktif terdaftar dan memerlukan pemeriksaan sebelum diaktifkan. Untuk WhaCenter gunakan nama grup persis seperti WhatsApp. Discovery tidak mencakup grup yang belum mengirim pesan.
+
 **Tautan portal customer:** Gunakan `customerPortalUrl()` di `src/lib/appUrl.js` untuk invoice, dispatch, reminder, QR maintenance, dan project. Formatnya `https://status.aclean.id/<token>`; routing tetap menerima tautan lama. Perubahan ini disiapkan lokal pada 1 Januari 2027.
 
 **User roles:** Owner > Admin > Teknisi > Helper. Stored in `user_profiles` table. UI guards by `currentUser.role`. **Selalu enforce per tabel Role Access di atas** — jangan tambah akses Admin ke price list atau settings tanpa konfirmasi Owner.

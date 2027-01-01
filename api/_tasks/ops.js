@@ -432,9 +432,9 @@ export async function taskMediaGapAlert() {
     return { checked: true, inbound: inbound || 0, media: media || 0, ok: true };
   }
 
-  // WA aktif tapi 0 media 5 jam → kemungkinan Fonnte berhenti meneruskan gambar.
+  // WA aktif tetapi tidak ada media yang tercatat selama lima jam.
   const jam = new Date(Date.now() + 7 * 60 * 60 * 1000).toLocaleString("id-ID", { hour: "2-digit", minute: "2-digit" });
-  const msg = `⚠️ *ALERT: Media WA Tidak Masuk*\n\n${inbound} pesan masuk dalam 5 jam terakhir, tapi *0 foto/media*. Kemungkinan Fonnte berhenti meneruskan gambar (seperti insiden 14 Agu).\n\nDampak: *bukti transfer customer tidak terdeteksi* → payment suggestion bisa terlewat.\n\nCek: kirim tes foto ke nomor bisnis. Kalau tidak masuk → restart device / scan ulang Fonnte.\n_(per ${jam} WIB)_`;
+  const msg = `⚠️ *ALERT: Media WA Tidak Masuk*\n\n${inbound} pesan masuk dalam 5 jam terakhir, tapi *0 foto/media*. Periksa penerimaan media pada provider WhatsApp yang aktif.\n\nDampak: *bukti transfer customer tidak terdeteksi* → payment suggestion bisa terlewat.\n\nCek: kirim tes foto ke nomor bisnis dan periksa status perangkat serta webhook provider.\n_(per ${jam} WIB)_`;
   await sendWA(OWNER_PHONE, msg);
   await log("MEDIA_GAP_ALERT_FIRED", `${inbound} pesan / 0 media dalam 5 jam → alert Owner`, "WARNING");
   return { alerted: true, inbound: inbound || 0, media: 0 };

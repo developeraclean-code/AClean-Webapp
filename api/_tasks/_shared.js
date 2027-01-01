@@ -14,7 +14,6 @@ export const OWNER_PHONE  = process.env.OWNER_PHONE;
 if (!OWNER_PHONE) {
   throw new Error("[CRITICAL] OWNER_PHONE environment variable is required but not set");
 }
-export const FONNTE_TOKEN = process.env.FONNTE_TOKEN  || "";
 
 export async function sendWAWithResult(phone, message, { retries = 0, timeoutMs = 12000 } = {}) {
   if (!phone) return { ok: false, attempts: 0, error: "Nomor tujuan WA kosong" };

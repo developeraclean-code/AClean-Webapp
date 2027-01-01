@@ -17,7 +17,7 @@ beforeEach(() => {
   sentryCaptureMessage.mockClear();
   clearWaProviderCache();
   vi.mocked(checkRateLimit).mockClear();
-  vi.stubEnv("SUPABASE_URL", "https://db.invalid");vi.stubEnv("SUPABASE_SERVICE_KEY", "synthetic");vi.stubEnv("FONNTE_TOKEN", "");vi.stubEnv("FONNTE_WEBHOOK_SECRET", "");
+  vi.stubEnv("SUPABASE_URL", "https://db.invalid");vi.stubEnv("SUPABASE_SERVICE_KEY", "synthetic");vi.stubEnv("FONNTE_TOKEN", "");vi.stubEnv("FONNTE_WEBHOOK_SECRET", "synthetic-fonnte-hook");
   vi.stubEnv("WHACENTER_DEVICE_ID", "synthetic-device");vi.stubEnv("WHACENTER_WEBHOOK_SECRET", "synthetic-whacenter-secret");
   vi.stubEnv("WABLAS_TOKEN", "synthetic-wablas-token");vi.stubEnv("WABLAS_SECRET_KEY", "synthetic-wablas-secret");vi.stubEnv("WABLAS_WEBHOOK_SECRET", "synthetic-wablas-hook");
   vi.stubEnv("AUTOREPLY_ENABLED", "false");vi.stubEnv("FORWARD_TO_OWNER", "false");
@@ -41,7 +41,7 @@ beforeEach(() => {
   }));
 });
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();});
-const run = async value => {const res=response();await receiveWa({method:"POST",headers:{},query:{},body:value},res);return res;};
+const run = async (value, token="synthetic-fonnte-hook") => {const res=response();await receiveWa({method:"POST",headers:{"x-webhook-token":token},query:{},body:value},res);return res;};
 it("commits intake before download, secures media before AI, and keeps failures in retry rather than the payment inbox",async()=>{
   const res=await run(body);expect(res.code).toBe(200);expect(mocks.stage).toHaveBeenCalledOnce();expect(mocks.classify).toHaveBeenCalledOnce();
   expect(mocks.stage.mock.calls[0][0].buffer.length).toBe(500);expect(mocks.suggestion).not.toHaveBeenCalled();
@@ -168,6 +168,11 @@ it("still rejects a missing webhook secret before capture",async()=>{
   vi.stubEnv("FONNTE_WEBHOOK_SECRET","secret");const res=await run(body);expect(res.code).toBe(401);expect(requests).toHaveLength(0);
   expect(checkRateLimit).not.toHaveBeenCalled();
 });
+it("fails closed when the Fonnte webhook secret is not configured",async()=>{
+  vi.stubEnv("FONNTE_WEBHOOK_SECRET","");vi.stubEnv("WA_WEBHOOK_SECRET","");
+  const res=await run(body);expect(res.code).toBe(503);expect(requests).toHaveLength(0);
+  expect(checkRateLimit).not.toHaveBeenCalled();
+});
 it("does not acknowledge an unauthenticated delivery receipt",async()=>{
   vi.stubEnv("FONNTE_WEBHOOK_SECRET","secret");
   const res=await run({state:"delivered",device:"628000000001",stateid:"synthetic"});
@@ -191,7 +196,7 @@ it("authenticates WhaCenter before reading app_settings and accepts only its sel
   expect(accepted.code).toBe(200);
   expect(requests.find(r=>r.path?.endsWith("capture_wa_webhook_214")).body.p_event.payload.provider).toBe("whacenter");
   const fonnteRoute=response();
-  await receiveWa({method:"POST",headers:{},query:{route:"receive-wa"},body:{from:body.sender,message:"halo"}},fonnteRoute);
+  await receiveWa({method:"POST",headers:{},query:{route:"receive-wa",token:"synthetic-fonnte-hook"},body:{from:body.sender,message:"halo"}},fonnteRoute);
   expect(fonnteRoute.code).toBe(409);
 });
 it("rejects unauthenticated WABLAS callbacks before writing provider logs", async () => {
